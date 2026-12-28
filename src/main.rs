@@ -2,6 +2,7 @@ mod audio;
 mod cell;
 mod fx;
 mod game;
+mod kingdom;
 mod materials;
 mod mobs;
 mod noise;
@@ -9,6 +10,8 @@ mod planets;
 mod player;
 mod render;
 mod creatures;
+mod doom;
+mod folk;
 mod rift;
 mod saves;
 mod settings;
@@ -554,6 +557,50 @@ fn script_controls(app: &mut App, t: f64, secs: f64) -> Controls {
     ctl
 }
 
+/// Doom's keys. F flies, and the wizard's letter spells become armour systems.
+fn doom_controls(g: &mut Game, aim: (f32, f32), on_hud: bool) -> Controls {
+    let down = |k: &[KeyCode]| k.iter().any(|k| is_key_down(*k));
+    let hit = |k: &[KeyCode]| k.iter().any(|k| is_key_pressed(*k));
+    use KeyCode::*;
+    let digits = [Key0, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, Minus, Equal];
+    let wheel = mouse_wheel().1;
+    let step = if wheel > 0.0 { -1 } else if wheel < 0.0 { 1 } else { 0 };
+    let n = doom::POWERS.len() as i32;
+    g.spell = (g.spell as i32 + step).rem_euclid(n) as usize;
+    Controls {
+        input: Input {
+            left: down(&[A, Left]),
+            right: down(&[D, Right]),
+            up: down(&[W, Up, Space]),
+            up_pressed: hit(&[W, Up, Space]),
+            down: down(&[S, Down]),
+            dash: hit(&[LeftShift, RightShift]) && !g.player.broom,
+            grapple: false,
+            broom: hit(&[F, M]),
+            boost: down(&[LeftShift, RightShift]),
+            aim,
+        },
+        aim,
+        primary: is_mouse_button_down(MouseButton::Left) && !on_hud,
+        secondary: is_mouse_button_down(MouseButton::Right),
+        paint: false,
+        interact: hit(&[E]),
+        secondary_pressed: false,
+        doom: doom::Keys {
+            shield: hit(&[Q]),
+            shock: hit(&[R]),
+            slam: hit(&[G]),
+            blink: hit(&[X]),
+            vision: hit(&[V]),
+            decrees: hit(&[C]),
+            kneel: hit(&[K]),
+            realms: hit(&[Z]),
+            ascend: hit(&[H]),
+            num: digits.iter().position(|k| is_key_pressed(*k)),
+        },
+    }
+}
+
 impl App {
     fn take_esc(&mut self) -> bool {
         std::mem::take(&mut self.esc)
@@ -769,7 +816,7 @@ impl App {
         match self.screen {
             Screen::Play => {
                 if !self.clean {
-                    self.ui.hud(&mut self.game, &view, self.fps, self.settings.show_fps);
+                    self.draw_hud(&view);
                     self.ui.chat(&self.game, None, self.game.time, 0);
                     self.crosshair(&view);
                 }
@@ -788,7 +835,7 @@ impl App {
             Screen::NewWorld => self.new_world_screen(),
             Screen::Worlds => self.worlds_screen(),
             Screen::Chat => {
-                self.ui.hud(&mut self.game, &view, self.fps, self.settings.show_fps);
+                self.draw_hud(&view);
                 let src = self.tab_base.clone().unwrap_or_else(|| self.chat_buf.clone());
                 self.ui.chat(&self.game, Some((&self.chat_buf, &src)), self.game.time, self.sugg);
             }
@@ -844,10 +891,13 @@ impl App {
             if is_key_pressed(*key) {
                 if g.sandbox {
                     g.brush = k.min(PALETTE.len() - 1);
-                } else if k < spells::SPELL_BAR.len() {
+                } else if k < spells::SPELL_BAR.len() && g.reign.is_none() {
                     g.spell = k;
                 }
             }
+        }
+        if g.reign.is_some() && !g.sandbox {
+            return doom_controls(g, aim, on_hud);
         }
         let wheel = mouse_wheel().1;
         let step = if wheel > 0.0 { -1 } else if wheel < 0.0 { 1 } else { 0 };
@@ -871,6 +921,7 @@ impl App {
                 dash: is_key_pressed(KeyCode::LeftShift) || is_key_pressed(KeyCode::RightShift),
                 grapple: is_key_pressed(KeyCode::F),
                 broom: is_key_pressed(KeyCode::M),
+                boost: false,
                 aim,
             },
             aim,
@@ -879,6 +930,7 @@ impl App {
             paint: is_mouse_button_down(MouseButton::Middle) || (g.sandbox && is_key_down(KeyCode::Space)),
             interact: is_key_pressed(KeyCode::E),
             secondary_pressed: is_mouse_button_pressed(MouseButton::Right),
+            doom: Default::default(),
         }
     }
 
@@ -886,6 +938,9 @@ impl App {
     fn ui_hover_hud(&self) -> bool {
         let (mx, my) = mouse_position();
         let (sw, sh) = (screen_width(), screen_height());
+        if let Some(k) = &self.game.reign {
+            return k.over_ui(mx, my);
+        }
         my > sh - 70.0 && (mx - sw * 0.5).abs() < 430.0
     }
 
@@ -897,6 +952,21 @@ impl App {
         let c = if self.game.cast_ready() || self.game.sandbox { TEXT } else { MUTED };
         for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
             draw_line(mx + dx * 4.0, my + dy * 4.0, mx + dx * 9.0, my + dy * 9.0, 2.0, c);
+        }
+    }
+
+    fn draw_hud(&mut self, view: &View) {
+        let Some(k) = &self.game.reign else {
+            self.ui.hud(&mut self.game, view, self.fps, self.settings.show_fps);
+            return;
+        };
+        let click = doom::draw_hud(&self.ui, k, &self.game, view, self.settings.show_fps.then_some(self.fps));
+        if self.game.sandbox {
+            self.ui.hud(&mut self.game, view, self.fps, false);
+        }
+        if let (Some(c), Screen::Play) = (click, self.screen) {
+            self.ui.clicked = true;
+            self.game.with_reign(|k, g| k.click(g, c));
         }
     }
 
@@ -1274,7 +1344,7 @@ impl App {
         let c = planets::hue_rgb(hue, 0.6, 1.0);
         let (vx, vy) = (self.shake_rng.rangef(-20.0, 20.0), self.shake_rng.rangef(-30.0, 5.0));
         self.game.fx.mote(wx, wy, vx, vy, 0.7, c, 1.2, 30.0, 0.0);
-        let panel = (cx - 150.0, sh * 0.48 - 16.0, 300.0, 5.0 * 42.0 + 20.0);
+        let panel = (cx - 150.0, sh * 0.48 - 16.0, 300.0, 6.0 * 42.0 + 20.0);
         let over_panel = mx > panel.0 && mx < panel.0 + panel.2 && my > panel.1 && my < panel.1 + panel.3;
         if is_mouse_button_pressed(MouseButton::Left) && !over_panel && my > ty + scale * 9.0 {
             use spells::Card::*;
@@ -1306,9 +1376,14 @@ impl App {
         let mut y = sh * 0.48;
         let _ = TEXT;
         let w = 260.0;
-        self.ui.panel(cx - 150.0, y - 16.0, 300.0, 5.0 * 42.0 + 20.0);
+        self.ui.panel(cx - 150.0, y - 16.0, 300.0, 6.0 * 42.0 + 20.0);
         if self.ui.button("PLAY", cx, y, w) {
             self.open_worlds();
+        }
+        y += 42.0;
+        draw_rectangle(cx - w * 0.5, y, w, 34.0, Color::new(0.1, 0.42, 0.22, 0.75));
+        if self.ui.button("DOOM MODE", cx, y, w) {
+            self.play_doom();
         }
         y += 42.0;
         if self.ui.button("NEW WORLD", cx, y, w) {
@@ -1431,9 +1506,13 @@ impl App {
             let d = r * 1.3 + ((h >> 10) % 100) as f32;
             draw_rectangle(lx + a.cos() * d, ly + a.sin() * d * 0.8, 2.0, 2.0, Color::new(0.9, 0.9, 1.0, 0.35));
         }
-        self.ui.planet_sphere(&start, lx, ly, r, 4.0, t * 2.0);
-        let c = start.color();
-        self.ui.text_center(if self.nw.alien_start { "A STRANGE NEW WORLD" } else { "EARTH" }, lx, ly + r + 26.0, 3.0, Color::from_rgba(c[0], c[1], c[2], 255));
+        if self.nw.doom {
+            doom::portrait(lx, ly, r, t);
+        } else {
+            self.ui.planet_sphere(&start, lx, ly, r, 4.0, t * 2.0);
+        }
+        let c = if self.nw.doom { doom::GREEN } else { start.color() };
+        self.ui.text_center(if self.nw.doom { "RULE MORVENIA" } else if self.nw.alien_start { "A STRANGE NEW WORLD" } else { "EARTH" }, lx, ly + r + 26.0, 3.0, Color::from_rgba(c[0], c[1], c[2], 255));
         self.ui.text_center(&format!("SEED {}", seed), lx, ly + r + 58.0, 1.0, MUTED);
 
         // Right: options.
@@ -1447,6 +1526,14 @@ impl App {
             self.nw_focus = Some(1);
         }
         y += 46.0;
+        let mut v = self.nw.doom as usize;
+        if self.ui.segmented("YOU ARE", x, y, w, &["THE WIZARD", "DOOM"], &mut v) {
+            self.nw.doom = v == 1;
+            if matches!(self.nw.name.as_str(), "New World" | "Morvenia") {
+                self.nw.name = if self.nw.doom { "Morvenia" } else { "New World" }.into();
+            }
+        }
+        y += 38.0;
         let cw = w * 0.5 - 6.0;
         let wand = ["..+#+..", ".#...#.", "+..#..+", "#.#+#.#", "+..#..+", ".#...#.", "..+#+.."];
         let heart = [".##.##.", "#######", "#######", "#######", ".#####.", "..###..", "...#..."];
@@ -1464,7 +1551,8 @@ impl App {
             self.nw.commands = v == 1;
         }
         y += 34.0;
-        self.ui.segmented("CREATURES", x, y, w, &["PEACEFUL", "NORMAL", "HORDES"], &mut self.nw.creatures);
+        let (label, levels) = if self.nw.doom { ("ENEMIES", ["NONE", "NORMAL", "CONSTANT WAR"]) } else { ("CREATURES", ["PEACEFUL", "NORMAL", "HORDES"]) };
+        self.ui.segmented(label, x, y, w, &levels, &mut self.nw.creatures);
         y += 34.0;
         let mut v = self.nw.weather as usize;
         if self.ui.segmented("WEATHER", x, y, w, &["ALWAYS CLEAR", "CHANGING"], &mut v) {
@@ -1472,12 +1560,12 @@ impl App {
         }
         y += 34.0;
         let mut v = self.nw.alien_start as usize;
-        if self.ui.segmented("START ON", x, y, w, &["EARTH", "RANDOM PLANET"], &mut v) {
+        if !self.nw.doom && self.ui.segmented("START ON", x, y, w, &["EARTH", "RANDOM PLANET"], &mut v) {
             self.nw.alien_start = v == 1;
         }
         y += 34.0;
         let mut v = self.nw.three_d as usize;
-        if self.ui.segmented("WORLD", x, y, w, &["2D", "3D ISLAND"], &mut v) {
+        if !self.nw.doom && self.ui.segmented("WORLD", x, y, w, &["2D", "3D ISLAND"], &mut v) {
             self.nw.three_d = v == 1;
         }
         y += 56.0;
@@ -1489,6 +1577,7 @@ impl App {
                 opts.name = "New World".into();
             }
             let dir = saves::new_dir(&opts.name);
+            opts.three_d &= !opts.doom;
             if opts.three_d {
                 let mut w = play3d::Play3D::new(opts.name.clone(), seed, opts.creative);
                 w.dir = Some(dir);
@@ -1515,6 +1604,20 @@ impl App {
         self.world_del = false;
         self.world_scroll = 0;
         self.screen = Screen::Worlds;
+    }
+
+    /// Back to your throne, or to a new kingdom if you've never had one.
+    fn play_doom(&mut self) {
+        self.game.save();
+        self.worlds = saves::list();
+        match self.worlds.iter().position(|w| w.doom) {
+            Some(i) => self.play_world(i),
+            None => {
+                self.start_new_world();
+                self.nw.doom = true;
+                self.nw.name = "Morvenia".into();
+            }
+        }
     }
 
     fn start_new_world(&mut self) {
@@ -1623,7 +1726,8 @@ impl App {
                 self.ui.text(&info.name.to_uppercase(), x + 16.0, ry + 9.0, 2.0, if sel { ACCENT } else { TEXT });
                 let mode = if info.creative { "CREATIVE" } else { "SURVIVAL" };
                 let planet = if info.planet.is_empty() { "EARTH".to_string() } else { info.planet.to_uppercase() };
-                self.ui.text(&format!("{mode}  -  ON {planet}"), x + 16.0, ry + 32.0, 1.0, MUTED);
+                let place = if info.doom { "DOOM MODE".to_string() } else { format!("ON {planet}") };
+                self.ui.text(&format!("{mode}  -  {place}"), x + 16.0, ry + 32.0, 1.0, MUTED);
                 self.ui.text_right(&saves::ago(info.played), x + w - 14.0, ry + 32.0, 1.0, MUTED);
                 if hot && is_mouse_button_pressed(MouseButton::Left) {
                     if sel {
@@ -1765,10 +1869,11 @@ impl App {
             ("B", "SANDBOX BRUSH"),
             ("ESC  /  F11", "PAUSE  /  FULLSCREEN"),
         ];
+        let rows: &[(&str, &str)] = if self.back == Screen::Pause && self.game.reign.is_some() { &doom::CONTROLS } else { &rows };
         let (w, x) = (600.0, cx - 300.0);
-        let mut y = sh * 0.24;
+        let mut y = sh * 0.24 - (rows.len() as f32 - 15.0) * 14.0;
         self.ui.panel(x - 24.0, y - 18.0, w + 48.0, rows.len() as f32 * 28.0 + 24.0);
-        for (k, a) in rows {
+        for (k, a) in rows.iter().copied() {
             self.ui.text(k, x, y, 2.0, ACCENT);
             self.ui.text_right(a, x + w, y, 2.0, TEXT);
             y += 28.0;
@@ -1782,7 +1887,7 @@ impl App {
         let (sw, sh) = (screen_width(), screen_height());
         self.dim(0.5);
         let cx = sw * 0.5;
-        self.title("YOU DIED", sh * 0.3, 7.0, DANGER);
+        self.title(if self.game.reign.is_some() { "DOOM HAS FALLEN" } else { "YOU DIED" }, sh * 0.3, 7.0, DANGER);
         self.ui.text_center(&format!("GOLD COLLECTED  {}", self.game.player.gold), cx, sh * 0.3 + 80.0, 2.0, MUTED);
         if self.ui.button("RESPAWN", cx, sh * 0.55, 260.0) || is_key_pressed(KeyCode::Enter) {
             self.game.respawn();

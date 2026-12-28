@@ -77,10 +77,6 @@ pub struct World {
 }
 
 impl World {
-    pub fn new(seed: u64, gx: f32, gy: f32) -> Self {
-        Self::with_gen(Generator::new(seed), seed, gx, gy)
-    }
-
     pub fn with_gen(gen: Generator, seed: u64, gx: f32, gy: f32) -> Self {
         Self::with_saved(gen, seed, gx, gy, Vec::new())
     }

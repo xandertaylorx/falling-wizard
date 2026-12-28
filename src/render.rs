@@ -154,6 +154,7 @@ uniform float u_flip;
 uniform vec2 u_sun;
 uniform float u_sunk;
 uniform float u_warm;
+uniform float u_torch;
 void main() {
     vec4 alb = texture2D(Texture, uv);
     // Sun shafts: march towards the sun counting open sky; trees and terrain in the way
@@ -179,7 +180,7 @@ void main() {
     vec2 luv = vec2(uv.x, mix(uv.y, 1.0 - uv.y, u_flip));
     vec3 L = texture2D(Light, luv).rgb * 8.0;
     float d = length((uv - u_player) * u_size);
-    float torch = max(0.0, 1.0 - d / 64.0);
+    float torch = max(0.0, 1.0 - d / 64.0) * u_torch;
     L += vec3(1.0, 0.86, 0.66) * torch * torch * 0.95;
     L = max(L, vec3(alb.a * 0.97, alb.a, alb.a * 1.03));
     L += vec3(u_flash);
@@ -267,6 +268,7 @@ impl Renderer {
                     ("u_sun", UniformType::Float2),
                     ("u_sunk", UniformType::Float1),
                     ("u_warm", UniformType::Float1),
+                    ("u_torch", UniformType::Float1),
                 ],
                 &["Light", "Emit"],
             ),
@@ -312,7 +314,12 @@ impl Renderer {
         let world = &game.world;
         let frame = world.frame;
         let clouds = game.weather.clouds;
-        let day = game.weather.daylight() * (1.0 - clouds * 0.35);
+        // Hell and the Null know neither day nor night.
+        let day = match game.world.gen.realm {
+            1 => 0.9,
+            5 => 0.75,
+            _ => game.weather.daylight() * (1.0 - clouds * 0.35),
+        };
         let tod = game.weather.time;
         let rain = game.weather.rain;
 
@@ -346,7 +353,20 @@ impl Renderer {
             [(b[0] as f32 * tint[0] * 0.55) as u8, (b[1] as f32 * tint[1] * 0.55) as u8, (b[2] as f32 * tint[2] * 0.55) as u8]
         };
         let atmo = world.climate.atmo as f32;
-        let sky_ctx = SkyCtx { view: *view, day, tod, rain, clouds, top: planet.sky_top, horizon: planet.sky_horizon, time, far: &self.far, near: &self.near, trees: &self.trees, tree_col, atmo, scene: &scene };
+        let city = world.gen.city.is_some();
+        let built = city || world.gen.realm > 0;
+        // Morvenia broods under a green-gold sky, ringed by mountains.
+        let (sky_top, sky_low, tree_col) = if city { ([34, 62, 76], [168, 178, 142], [26, 50, 44]) } else { (planet.sky_top, planet.sky_horizon, tree_col) };
+        if city {
+            for vx in 0..w {
+                let fx = view.left * 0.45 + (vx as i32 - MARGIN) as f32;
+                let nx = view.left * 0.7 + (vx as i32 - MARGIN) as f32;
+                let ridge = |x: f32, s: u32| 1.0 - (fbm(x, 3.0, 4, s) * 2.0 - 1.0).abs() * 1.6;
+                self.far[vx] = -6.0 - ridge(fx * 0.0085, 61).max(0.0) * 66.0;
+                self.near[vx] = 14.0 - ridge(nx * 0.012, 67).max(0.0) * 62.0;
+            }
+        }
+        let sky_ctx = SkyCtx { realm: world.gen.realm, view: *view, day, tod, rain, clouds, top: sky_top, horizon: sky_low, snow: city, time, far: &self.far, near: &self.near, trees: &self.trees, tree_col, atmo, scene: &scene };
         let sky_light = [0.92 * day + 0.04, 0.95 * day + 0.05, 1.0 * day + 0.09];
         // Void wastelands on screen: their sky turns to open space.
         let here = (game.planet.gx, game.planet.gy);
@@ -389,7 +409,7 @@ impl Renderer {
                     }
                 }
                 let tree = if back != M::Empty {
-                    let hsh = if back == M::Wood { hash3(gx, gy.div_euclid(3), 7) } else { hash3(gx, gy, 5) };
+                    let hsh = if back.city() { crate::kingdom::texture(back, gx, gy) as u32 } else if back == M::Wood { hash3(gx, gy.div_euclid(3), 7) } else { hash3(gx, gy, 5) };
                     let base = match back {
                         M::Plant if hsh % 41 == 0 => [232, 84, 96],
                         M::Plant if hsh % 37 == 0 => [250, 220, 84],
@@ -407,7 +427,19 @@ impl Renderer {
                     let col = shade(base, hsh as u8, back.variation());
                     // Plants sit just behind the action; built walls (tower and shrine
                     // interiors) recede into shadow.
-                    let k = if back.foliage() || back == M::Rune { 0.84 } else { 0.5 };
+                    let k = match back {
+                        // Windows are lit from inside after dark, each house keeping its own hours.
+                        M::Pane => {
+                            let lit = hash3(gx.div_euclid(6), gy.div_euclid(9), 23) % 100 < 62;
+                            if lit && day < 0.45 { 1.0 } else { 0.85 }
+                        }
+                        M::Neon | M::Lamp => 1.0,
+                        M::Blossom if built => 0.84,
+                        _ if built => 0.72,
+                        _ if back.foliage() || back == M::Rune => 0.84,
+                        _ => 0.5,
+                    };
+                    let col = if back == M::Pane && k == 1.0 { lerp3([196, 138, 66], [214, 168, 98], (hsh & 63) as f32 / 63.0) } else { col };
                     Some([(col[0] as f32 * k) as u8, (col[1] as f32 * k) as u8, (col[2] as f32 * k) as u8])
                 } else {
                     None
@@ -452,6 +484,11 @@ impl Renderer {
                             M::Mushroom => ([0.2, 0.8, 0.75], 0.15),
                             M::Rune => ([0.9, 0.6, 2.0], 0.3),
                             M::Crystal => ([0.35, 0.8, 1.2], 0.3),
+                            M::Neon => ([0.05, 0.42, 0.18], 0.08),
+                            M::Lamp => if day < 0.5 { ([2.6, 1.7, 0.75], 0.1) } else { ([0.3, 0.2, 0.1], 0.1) },
+                            M::Pane if day < 0.45 && hash3(gx.div_euclid(6), gy.div_euclid(9), 23) % 100 < 62 => ([0.24, 0.155, 0.065], 0.08),
+                            // Facades let light spill across them instead of swallowing it.
+                            _ if built && back != M::Empty => ([0.0; 3], 0.07),
                             M::PortalStone | M::Basalt | M::Brick | M::Gold => ([0.0; 3], 0.45),
                             _ if is_sky => (sky_light, 0.5),
                             _ => ([0.0; 3], 0.0),
@@ -551,15 +588,25 @@ impl Renderer {
 
         // Moving things.
         {
+            let night = 1.0 - day;
             let mut cv = Canvas { px: &mut self.albedo.bytes, w, h, x0, y0 };
             game.fx.draw(&mut cv);
             game.weather.draw(&mut cv);
             let (ppx, ppy) = game.player.center();
             game.mobs.draw(&mut cv, ppx, ppy);
             game.spells.draw(&mut cv, time);
-            let ready = game.cast_ready();
             let (ax, ay) = game.aim;
-            game.player.draw(&mut cv, ax, ay, ready);
+            if let Some(k) = &game.reign {
+                if game.player.on_ground && game.player.vx.abs() > 4.0 && !k.is_aiming() {
+                    game.player.facing = game.player.vx.signum();
+                } else if (ax - ppx).abs() > 2.0 && !k.sitting {
+                    game.player.facing = (ax - ppx).signum();
+                }
+                k.draw(&mut cv, &game.player, (ax, ay), time, night);
+            } else {
+                let ready = game.cast_ready();
+                game.player.draw(&mut cv, ax, ay, ready);
+            }
         }
         // Black holes bend the light around them.
         for hole in &game.spells.holes {
@@ -587,6 +634,20 @@ impl Renderer {
             game.spells.lights(&mut add);
             game.mobs.lights(&mut add);
             game.weather.lights(&mut add);
+            if let Some(k) = &game.reign {
+                k.lights(&game.player, &mut add);
+            }
+        }
+
+        // Doom, between worlds.
+        if let Some(k) = game.reign.as_ref().filter(|k| k.journey.cross.is_some()) {
+            k.paint_crossing(&mut self.albedo.bytes, w, h, &game.player, time);
+            // It carries its own light, so it skips the lighting passes.
+            self.alb_tex.update(&self.albedo);
+            let (ox, oy) = ((x0 as f32 - view.left) * view.scale, (y0 as f32 - view.top) * view.scale);
+            draw_texture_ex(&self.alb_tex, ox, oy, WHITE, DrawTextureParams { dest_size: Some(vec2(w as f32 * view.scale, h as f32 * view.scale)), ..Default::default() });
+            game.spells.end_frame();
+            return;
         }
 
         self.alb_tex.update(&self.albedo);
@@ -646,6 +707,8 @@ impl Renderer {
         self.comp.set_uniform("u_sun", sun_uv);
         self.comp.set_uniform("u_sunk", sun_k);
         self.comp.set_uniform("u_warm", warm);
+        // Doom carries no staff to light his way, only the glow of his armour.
+        self.comp.set_uniform("u_torch", if game.reign.is_some() { 0.45f32 } else { 1.0 });
         draw_texture_ex(&self.alb_tex, ox, oy, WHITE, DrawTextureParams { dest_size: Some(vec2(wf * s, hf * s)), ..Default::default() });
         gl_use_default_material();
         game.fx.draw_fine(view.left - shake.0 / s, view.top - shake.1 / s, s);
@@ -840,6 +903,10 @@ fn draw_rift(alb: &mut [u8], emit: &mut [u8], tmp: &mut Vec<u8>, w: usize, h: us
 const FIRE_PAL: [[u8; 3]; 5] = [[150, 24, 8], [222, 58, 12], [255, 122, 20], [255, 188, 48], [255, 240, 150]];
 
 struct SkyCtx<'a> {
+    /// Which of Doom's realms this is (0 = none).
+    realm: usize,
+    /// Snow on the far summits.
+    snow: bool,
     view: View,
     day: f32,
     tod: f32,
@@ -971,6 +1038,23 @@ fn sky(c: &SkyCtx, vx: usize, vy: usize, gy: i32) -> [u8; 3] {
         }
     }
 
+    // The thing that hangs over each of the other realms.
+    if c.realm > 0 {
+        let r = crate::doom::realms::loom_size(c.realm);
+        let (lx, ly) = (v.view_w() * 0.7 - v.left * 0.03, v.view_h() * 0.3 - (v.top + 90.0) * 0.12);
+        if let Some((l, a)) = crate::doom::realms::loom(c.realm, (sx - lx) / r, (sy - ly) / r, c.time) {
+            col = lerp3(col, l, a);
+            if a > 0.8 {
+                return col;
+            }
+        }
+    }
+
+    // No sun survives in hell or the Null.
+    if matches!(c.realm, 1 | 5) {
+        return ridges(c, col, vx, sx, sy, space);
+    }
+
     // Sun by day, moon by night.
     let phase = c.tod;
     let (bx, by, r, bc) = if c.day > 0.05 {
@@ -997,6 +1081,12 @@ fn sky(c: &SkyCtx, vx: usize, vy: usize, gy: i32) -> [u8; 3] {
         col = lerp3(col, [255, 236, 200], (1.0 - d / (r * 3.0)).powi(2) * 0.5);
     }
 
+    ridges(c, col, vx, sx, sy, space)
+}
+
+/// The treeline, two ranges of mountains and the clouds, over a finished sky.
+fn ridges(c: &SkyCtx, mut col: [u8; 3], vx: usize, sx: f32, sy: f32, space: f32) -> [u8; 3] {
+    let v = &c.view;
     if space < 0.6 {
         let m = 1.0 - space / 0.6;
         let hz = c.horizon;
@@ -1010,6 +1100,14 @@ fn sky(c: &SkyCtx, vx: usize, vy: usize, gy: i32) -> [u8; 3] {
             return lerp3(col, lerp3([20, 24, 40], sc(0.5, [84, 112, 150]), c.day), 0.88 * m);
         }
         if v.top * 0.45 + sy >= c.far[vx] {
+            if c.snow {
+                // Snow lies thick on the summits and thins out in streaks below.
+                let fx = v.left * 0.45 + sx;
+                let line = -58.0 + value_noise(fx * 0.11, 2.0, 71) * 26.0 + (hash3(fx as i32 / 2, 7, 3) % 5) as f32;
+                if v.top * 0.45 + sy < line {
+                    return lerp3(col, lerp3([74, 88, 112], lerp3([232, 238, 240], hz, 0.25), c.day), 0.9 * m);
+                }
+            }
             return lerp3(col, lerp3([30, 36, 58], sc(0.72, [126, 154, 192]), c.day), 0.8 * m);
         }
     }

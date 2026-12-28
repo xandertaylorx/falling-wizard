@@ -26,6 +26,8 @@ pub struct Input {
     pub grapple: bool,
     /// Hop on or off the broom.
     pub broom: bool,
+    /// Held: supersonic flight (Doom mode).
+    pub boost: bool,
     /// Aim point, for the grappling vine.
     pub aim: (f32, f32),
 }
@@ -35,7 +37,7 @@ pub struct Player {
     pub y: f32,
     pub vx: f32,
     pub vy: f32,
-    on_ground: bool,
+    pub on_ground: bool,
     pub hp: f32,
     pub mana: f32,
     pub flight: f32,
@@ -44,8 +46,8 @@ pub struct Player {
     pub hurt_flash: f32,
     /// Damage taken this frame (for sounds).
     pub hurt_now: f32,
-    facing: f32,
-    walk_t: f32,
+    pub facing: f32,
+    pub walk_t: f32,
     dash_t: f32,
     dash_cd: f32,
     pub grapple: Option<(f32, f32)>,
@@ -58,7 +60,14 @@ pub struct Player {
     /// Riding the broom: fast free flight in any direction.
     pub broom: bool,
     /// Broom tilt, following speed, for drawing.
-    tilt: f32,
+    pub tilt: f32,
+    /// Body size in cells (Doom is far bigger than the wizard).
+    pub w: f32,
+    pub h: f32,
+    /// Doom mode: armoured, with jets instead of a broom.
+    pub doom: bool,
+    /// Flying supersonic right now.
+    pub boosting: bool,
 }
 
 // Drawn facing right. h hat, s star, f face, e eye, w beard, r robe, b boots.
@@ -90,22 +99,32 @@ impl Player {
             wall: 0.0,
             broom: false,
             tilt: 0.0,
+            w: PW,
+            h: PH,
+            doom: false,
+            boosting: false,
         }
     }
 
+    pub fn become_doom(&mut self) {
+        self.doom = true;
+        self.w = 5.0;
+        self.h = 16.0;
+    }
+
     pub fn center(&self) -> (f32, f32) {
-        (self.x + PW * 0.5, self.y + PH * 0.5)
+        (self.x + self.w * 0.5, self.y + self.h * 0.5)
     }
 
     pub fn dead(&self) -> bool {
         self.hp <= 0.0
     }
 
-    fn overlaps(world: &World, x: f32, y: f32) -> bool {
+    fn overlaps(&self, world: &World, x: f32, y: f32) -> bool {
         let x0 = x.floor() as i32;
-        let x1 = (x + PW - 0.001).floor() as i32;
+        let x1 = (x + self.w - 0.001).floor() as i32;
         let y0 = y.floor() as i32;
-        let y1 = (y + PH - 0.001).floor() as i32;
+        let y1 = (y + self.h - 0.001).floor() as i32;
         for cy in y0..=y1 {
             for cx in x0..=x1 {
                 if world.mat(cx, cy).solid() {
@@ -120,27 +139,28 @@ impl Player {
         if amount <= 0.0 || self.dead() || self.dash_t > 0.0 || self.god {
             return;
         }
+        let amount = if self.doom { amount * 0.4 } else { amount };
         self.hp -= amount;
         self.hurt_now += amount;
         self.hurt_flash = 0.15;
     }
 
     pub fn teleport(&mut self, tx: f32, ty: f32, world: &World) {
-        self.x = tx - PW * 0.5;
-        self.y = ty - PH + 1.0;
+        self.x = tx - self.w * 0.5;
+        self.y = ty - self.h + 1.0;
         self.vx = 0.0;
         self.vy = 0.0;
         self.unstick(world);
     }
 
     fn unstick(&mut self, world: &World) {
-        if !Self::overlaps(world, self.x, self.y) {
+        if !self.overlaps(world, self.x, self.y) {
             return;
         }
-        for k in 1..=12 {
+        for k in 1..=if self.doom { 26 } else { 12 } {
             for (dx, dy) in [(0.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
                 let (nx, ny) = (self.x + dx * k as f32, self.y + dy * k as f32);
-                if !Self::overlaps(world, nx, ny) {
+                if !self.overlaps(world, nx, ny) {
                     self.x = nx;
                     self.y = ny;
                     return;
@@ -157,8 +177,8 @@ impl Player {
         // What are we touching?
         let (mut fire, mut lava, mut acid, mut water, mut sink) = (false, false, false, false, false);
         let (x0, y0) = (self.x.floor() as i32, self.y.floor() as i32);
-        for cy in y0..y0 + PH as i32 {
-            for cx in x0..x0 + PW as i32 {
+        for cy in y0..y0 + self.h as i32 {
+            for cx in x0..x0 + self.w as i32 {
                 match world.mat(cx, cy) {
                     M::Fire => fire = true,
                     M::Lava => lava = true,
@@ -214,6 +234,7 @@ impl Player {
                 self.vy = self.vy.min(-40.0);
             }
         }
+        self.boosting = false;
         if self.broom {
             self.ride(input, dir, dt);
         } else {
@@ -222,7 +243,7 @@ impl Player {
             self.vx += (dir * WALK - self.vx).clamp(-accel * dt, accel * dt);
         }
 
-        let (cx, cy) = ((self.x + PW * 0.5) as i32, (self.y + PH * 0.6) as i32);
+        let (cx, cy) = ((self.x + self.w * 0.5) as i32, (self.y + self.h * 0.6) as i32);
         let swimming = world.mat(cx, cy).kind() == Kind::Liquid;
         if self.dash_t <= 0.0 {
             self.vy += GRAVITY * self.grav * dt * if swimming { 0.35 } else { 1.0 };
@@ -249,7 +270,7 @@ impl Player {
         }
         // Wall slide and wall jump.
         self.wall = 0.0;
-        if !self.on_ground && dir != 0.0 && Self::overlaps(world, self.x + dir * 0.6, self.y) {
+        if !self.on_ground && dir != 0.0 && self.overlaps(world, self.x + dir * 0.6, self.y) {
             self.wall = dir;
             self.vy = self.vy.min(28.0);
         }
@@ -288,7 +309,7 @@ impl Player {
         if self.infinite_flight {
             self.flight = MAX_FLIGHT;
         }
-        if !self.broom {
+        if !self.broom && !(self.doom && self.vy > 190.0 && self.vy <= 420.0) {
             self.vy = self.vy.min(190.0 * self.grav.max(0.4));
         }
         if self.dash_t <= 0.0 && self.grapple.is_none() && !self.broom {
@@ -300,11 +321,14 @@ impl Player {
         let step = total / n as f32;
         for _ in 0..n {
             let nx = self.x + step;
-            if !Self::overlaps(world, nx, self.y) {
+            if !self.overlaps(world, nx, self.y) {
                 self.x = nx;
-            } else if self.on_ground && !Self::overlaps(world, nx, self.y - 1.0) {
+            } else if self.on_ground && !self.overlaps(world, nx, self.y - 1.0) {
                 self.x = nx;
                 self.y -= 1.0;
+            } else if let Some(k) = (2..=3).find(|k| self.doom && self.on_ground && !self.overlaps(world, nx, self.y - *k as f32)) {
+                self.x = nx;
+                self.y -= k as f32;
             } else {
                 self.vx = 0.0;
                 break;
@@ -316,10 +340,10 @@ impl Player {
         let step = total / n as f32;
         for _ in 0..n {
             let ny = self.y + step;
-            if !Self::overlaps(world, self.x, ny) {
+            if !self.overlaps(world, self.x, ny) {
                 self.y = ny;
             } else {
-                if step > 0.0 && !Self::overlaps(world, self.x, ny.floor()) {
+                if step > 0.0 && !self.overlaps(world, self.x, ny.floor()) {
                     self.y = ny.floor();
                 }
                 self.vy = 0.0;
@@ -327,7 +351,7 @@ impl Player {
             }
         }
 
-        self.on_ground = self.vy >= 0.0 && Self::overlaps(world, self.x, self.y + 1.0);
+        self.on_ground = self.vy >= 0.0 && self.overlaps(world, self.x, self.y + 1.0);
         if self.on_ground && dir != 0.0 {
             self.walk_t += dt * 10.0;
         }
@@ -336,16 +360,17 @@ impl Player {
     /// Broom flight: steer in any direction, no gravity to fight, a gentle hover when
     /// you let go. It's three times faster than walking; SHIFT gives a burst.
     fn ride(&mut self, input: &Input, dir: f32, dt: f32) {
-        const SPEED: f32 = 175.0;
+        self.boosting = self.doom && input.boost && (dir != 0.0 || input.up || input.down);
+        let speed = if self.boosting { 420.0 } else if self.doom { 160.0 } else { 175.0 };
         let vert = (input.down as i32 - input.up as i32) as f32;
         let hover = if vert == 0.0 { (self.walk_t * 3.0).sin() * 5.0 } else { 0.0 };
-        let (tx, ty) = (dir * SPEED, vert * SPEED * 0.8 + hover);
+        let (tx, ty) = (dir * speed, vert * speed * 0.8 + hover);
         let k = (dt * if dir != 0.0 || vert != 0.0 { 3.5 } else { 2.0 }).min(1.0);
         if self.dash_t <= 0.0 {
             self.vx += (tx - self.vx) * k;
             self.vy += (ty - self.vy) * k;
         }
-        self.tilt += ((self.vx / SPEED) * 0.5 - self.tilt) * (dt * 6.0).min(1.0);
+        self.tilt += ((self.vx / speed) * 0.5 - self.tilt) * (dt * 6.0).min(1.0);
         self.walk_t += dt;
         self.flight = MAX_FLIGHT;
         self.wall = 0.0;
@@ -388,7 +413,7 @@ impl Player {
     /// shimmer of sparks streaming off it at speed.
     fn draw_broom(&self, cv: &mut Canvas) {
         let back = -self.facing;
-        let (cx, y) = (self.x + PW * 0.5, self.y + PH - 1.0);
+        let (cx, y) = (self.x + self.w * 0.5, self.y + self.h - 1.0);
         for k in -5..=6 {
             let t = k as f32;
             let px = cx - back * t;
@@ -414,15 +439,19 @@ impl Player {
         }
     }
 
-    fn hand(&self) -> (f32, f32) {
-        (self.x + PW * 0.5 + self.facing * 1.5, self.y + 4.5)
+    pub fn hand(&self) -> (f32, f32) {
+        if self.doom {
+            return (self.x + self.w * 0.5 + self.facing * 3.0, self.y + 5.0);
+        }
+        (self.x + self.w * 0.5 + self.facing * 1.5, self.y + 4.5)
     }
 
     pub fn staff_tip(&self, ax: f32, ay: f32) -> (f32, f32) {
         let (hx, hy) = self.hand();
         let (dx, dy) = (ax - hx, ay - hy);
         let l = (dx * dx + dy * dy).sqrt().max(0.001);
-        (hx + dx / l * 5.0, hy + dy / l * 5.0)
+        let reach = if self.doom { 7.0 } else { 5.0 };
+        (hx + dx / l * reach, hy + dy / l * reach)
     }
 
     pub fn draw(&mut self, cv: &mut Canvas, ax: f32, ay: f32, ready: bool) {

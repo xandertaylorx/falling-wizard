@@ -6,7 +6,7 @@ use crate::creatures::{self, Anim, Pose};
 use crate::fx::Fx;
 use crate::materials::{Kind as MK, Material as M};
 use crate::noise::Rng;
-use crate::player::{Player, PH, PW};
+use crate::player::Player;
 use crate::render::Canvas;
 use crate::world::World;
 use crate::worldgen::Biome;
@@ -1963,7 +1963,7 @@ impl Mobs {
             // Contact damage.
             if alive && m.attack_cd <= 0.0 && m.frozen <= 0.0 {
                 let touching = |x: f32, y: f32, w: f32, h: f32| {
-                    x < player.x + PW && x + w > player.x && y < player.y + PH && y + h > player.y
+                    x < player.x + player.w && x + w > player.x && y < player.y + player.h && y + h > player.y
                 };
                 let hit = touching(m.x, m.y, m.w, m.h)
                     || m.segs
@@ -2222,9 +2222,9 @@ impl Mobs {
                 let hit_player = !peaceful
                     && !player.dead()
                     && s.x >= player.x
-                    && s.x < player.x + PW
+                    && s.x < player.x + player.w
                     && s.y >= player.y
-                    && s.y < player.y + PH;
+                    && s.y < player.y + player.h;
                 let m = world.mat(gx, gy);
                 if hit_player || !m.passable() {
                     if hit_player {

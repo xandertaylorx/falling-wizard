@@ -71,10 +71,35 @@ pub enum Material {
     Blossom,
     /// Meadow flowers in many colours.
     Flower,
+    // Materials of the capital in Doom mode.
+    Plaster,
+    CastleStone,
+    Marble,
+    RoofTile,
+    Slate,
+    Cobble,
+    Steel,
+    Gilt,
+    /// Green power conduits.
+    Neon,
+    Lamp,
+    /// Window glass: dark by day, lit after dusk.
+    Pane,
+    Banner,
 }
 
 /// The highest material id (for loading saves).
-pub const LAST_MATERIAL: Material = Material::Flower;
+pub const LAST_MATERIAL: Material = Material::Banner;
+
+/// A material from its save-file id.
+pub fn from_id(v: u8) -> Material {
+    if v <= LAST_MATERIAL as u8 {
+        // SAFETY: Material is repr(u8) with contiguous discriminants up to LAST_MATERIAL.
+        unsafe { std::mem::transmute::<u8, Material>(v) }
+    } else {
+        Material::Empty
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -105,7 +130,8 @@ impl Material {
         match self {
             M::Empty => Kind::Empty,
             M::Stone | M::Basalt | M::Dirt | M::Grass | M::Ice | M::Glass | M::Wood | M::Leaves | M::Plant | M::Coal | M::Gold
-            | M::MoonRock | M::Crystal | M::AlienGrass | M::Mushroom | M::Brick | M::Chest | M::Altar | M::Cloud | M::PortalStone | M::Rune | M::Portal | M::VoidRock | M::VoidCrystal | M::Metal | M::Obsidian | M::Blossom | M::Flower => Kind::Static,
+            | M::MoonRock | M::Crystal | M::AlienGrass | M::Mushroom | M::Brick | M::Chest | M::Altar | M::Cloud | M::PortalStone | M::Rune | M::Portal | M::VoidRock | M::VoidCrystal | M::Metal | M::Obsidian | M::Blossom | M::Flower
+            | M::Plaster | M::CastleStone | M::Marble | M::RoofTile | M::Slate | M::Cobble | M::Steel | M::Gilt | M::Neon | M::Lamp | M::Pane | M::Banner => Kind::Static,
             M::Sand | M::Snow | M::Seed | M::Gunpowder | M::Rubble | M::Gravel | M::Quicksand | M::Bone | M::VoidDust | M::Ash => Kind::Powder,
             M::Water | M::Oil | M::Acid | M::Lava | M::Blood | M::Goo => Kind::Liquid,
             M::Smoke | M::Steam | M::Gas => Kind::Gas,
@@ -156,6 +182,7 @@ impl Material {
             M::Oil => Some(Burn { ignite: 100, lo: 45, hi: 110, falls: true }),
             M::Wood => Some(Burn { ignite: 180, lo: 120, hi: 230, falls: false }),
             M::Leaves | M::Blossom => Some(Burn { ignite: 50, lo: 12, hi: 35, falls: false }),
+            M::Banner => Some(Burn { ignite: 70, lo: 20, hi: 50, falls: false }),
             M::Flower => Some(Burn { ignite: 60, lo: 10, hi: 25, falls: false }),
             M::Plant | M::Sprout => Some(Burn { ignite: 60, lo: 20, hi: 45, falls: false }),
             M::Grass => Some(Burn { ignite: 140, lo: 8, hi: 18, falls: false }),
@@ -179,6 +206,11 @@ impl Material {
         matches!(self, M::Wood | M::Leaves | M::Plant | M::Mushroom | M::Blossom | M::Flower)
     }
 
+    /// Built by the crown: only found in Doom mode's capital, where even the backdrop breaks.
+    pub const fn city(self) -> bool {
+        self as u8 >= M::Plaster as u8
+    }
+
     /// Portal structures can't be destroyed.
     pub const fn indestructible(self) -> bool {
         matches!(self, M::PortalStone | M::Rune | M::Portal)
@@ -196,7 +228,9 @@ impl Material {
             M::VoidDust => 1.0,
             M::VoidRock => 0.2,
             M::Ash => 1.6,
-            M::Metal => 0.15,
+            M::Metal | M::Steel => 0.15,
+            M::Plaster | M::Banner => 1.8,
+            M::CastleStone | M::Marble | M::RoofTile | M::Slate | M::Cobble | M::Gilt | M::Neon | M::Lamp => 0.6,
             M::Obsidian => 0.05,
             M::AlienGrass | M::Mushroom => 2.0,
             M::Wood | M::Leaves | M::Plant | M::Sprout | M::Blossom | M::Flower => 2.0,
@@ -268,6 +302,18 @@ impl Material {
             M::Obsidian => [34, 24, 46],
             M::Blossom => [246, 176, 204],
             M::Flower => [236, 96, 128],
+            M::Plaster => [204, 190, 160],
+            M::CastleStone => [92, 96, 110],
+            M::Marble => [168, 172, 172],
+            M::RoofTile => [164, 72, 54],
+            M::Slate => [62, 74, 98],
+            M::Cobble => [104, 102, 108],
+            M::Steel => [78, 90, 106],
+            M::Gilt => [222, 172, 70],
+            M::Neon => [90, 255, 150],
+            M::Lamp => [255, 214, 130],
+            M::Pane => [70, 104, 130],
+            M::Banner => [24, 118, 62],
         }
     }
 
@@ -315,6 +361,12 @@ impl Material {
             M::Obsidian => 0.3,
             M::Blossom => 0.35,
             M::Flower => 0.3,
+            M::Plaster => 0.16,
+            M::CastleStone | M::Cobble => 0.5,
+            M::Marble | M::Steel => 0.34,
+            M::RoofTile | M::Slate => 0.55,
+            M::Gilt | M::Pane => 0.3,
+            M::Banner => 0.6,
             _ => 0.0,
         }
     }
@@ -331,6 +383,8 @@ impl Material {
             M::Goo => Some([0.04, 0.16, 0.06]),
             M::VoidCrystal => Some([0.7, 0.25, 1.3]),
             M::VoidRock => Some([0.04, 0.0, 0.08]),
+            M::Neon => Some([0.12, 0.8, 0.34]),
+            M::Lamp => Some([1.0, 0.72, 0.34]),
             _ => None,
         }
     }
@@ -399,6 +453,18 @@ impl Material {
             M::Obsidian => "Obsidian",
             M::Blossom => "Blossom",
             M::Flower => "Flowers",
+            M::Plaster => "Plaster",
+            M::CastleStone => "Castle Stone",
+            M::Marble => "Marble",
+            M::RoofTile => "Roof Tile",
+            M::Slate => "Slate",
+            M::Cobble => "Cobble",
+            M::Steel => "Steel",
+            M::Gilt => "Gilt",
+            M::Neon => "Neon",
+            M::Lamp => "Lamp",
+            M::Pane => "Window",
+            M::Banner => "Banner",
         }
     }
 }

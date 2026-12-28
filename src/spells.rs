@@ -1568,6 +1568,7 @@ impl Spells {
                 let m = match c.mat {
                     M::Grass => M::Dirt,
                     M::Stone | M::Basalt | M::Brick | M::MoonRock => M::Rubble,
+                    m if m.city() => M::Rubble,
                     M::Ice => M::Snow,
                     M::Wood | M::Leaves | M::Plant | M::Blossom | M::Flower => M::Ash,
                     other => other,

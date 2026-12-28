@@ -10,6 +10,7 @@
 use crate::cell::Cell;
 use crate::materials::Material as M;
 use crate::noise::{fbm, hash3, value_noise, Rng};
+use crate::kingdom::{self, City};
 use crate::planets::{Flora, Kind as PKind, Planet};
 use crate::world::CHUNK;
 
@@ -54,6 +55,10 @@ const VOLC_W: i32 = 64;
 pub struct Generator {
     s: u32,
     pub planet: Planet,
+    /// Doom mode's capital, built around the origin.
+    pub city: Option<Box<City>>,
+    /// One of Doom's other realms (0 = not one).
+    pub realm: usize,
 }
 
 /// Where every planet's arrival portal stands.
@@ -82,7 +87,24 @@ impl Generator {
 
     pub fn with_planet(seed: u64, planet: Planet) -> Self {
         let seed = planet.world_seed(seed);
-        Self { s: (seed ^ (seed >> 32)) as u32, planet }
+        Self { s: (seed ^ (seed >> 32)) as u32, planet, city: None, realm: 0 }
+    }
+
+    /// Earth with the capital of Morvenia on it, and no way off it.
+    pub fn doom(seed: u64) -> Self {
+        let mut g = Self::new(seed);
+        g.city = Some(Box::new(City::new(g.s)));
+        g
+    }
+
+    /// One of the realms Doom can tear his way into; 0 is Morvenia itself.
+    pub fn realm(seed: u64, i: usize) -> Self {
+        if i == 0 {
+            return Self::doom(seed);
+        }
+        let mut g = Self::with_planet(seed, crate::doom::realms::planet(i));
+        g.realm = i;
+        g
     }
 
     pub fn seed_u32(&self) -> u32 {
@@ -104,6 +126,9 @@ impl Generator {
     /// Portal structures with x in [x0, x1]: (centre x, platform y, style).
     pub fn portals_near(&self, x0: i32, x1: i32) -> Vec<(i32, i32, u32)> {
         let mut out = Vec::new();
+        if self.city.is_some() || self.realm > 0 {
+            return out;
+        }
         if (x0..=x1).contains(&PORTAL_HOME) {
             out.push(self.portal_site(PORTAL_HOME, hash3(7, 7, self.s)));
         }
@@ -272,7 +297,8 @@ impl Generator {
         } else {
             0.0
         };
-        (hills - peaks + crater) as i32
+        let flat = if self.realm > 0 { crate::doom::realms::level(x) } else { 0.0 };
+        ((hills - peaks + crater) * (1.0 - flat)) as i32
     }
 
     fn alien_base(&self, x: i32, y: i32, surf: i32, topsoil: i32, rng: &mut Rng) -> (M, u8, Option<u8>) {
@@ -328,6 +354,9 @@ impl Generator {
         if self.alien() {
             return 0.0;
         }
+        if self.city.is_some() && x.abs() < 1700 {
+            return 0.0;
+        }
         let c = fbm(x as f32 * 0.0011, 11.0, 3, self.s.wrapping_add(40));
         // Keep the area around spawn on land, fading out smoothly.
         let k = smooth(420.0, 260.0, x.abs() as f32);
@@ -381,7 +410,9 @@ impl Generator {
         // Ocean basins: blend down to a sandy sea floor.
         let o = self.ocean(x);
         let floor = SEA as f32 + 24.0 + fbm(fx * 0.02, 5.0, 2, self.s.wrapping_add(42)) * 22.0;
-        (land + (floor - land) * o) as i32
+        let y = land + (floor - land) * o;
+        let flat = if self.city.is_some() { kingdom::level(x) } else { 0.0 };
+        (y * (1.0 - flat)) as i32
     }
 
     /// Ruin in grid cell (gx, gy): (centre x, floor y, half-width, has altar).
@@ -413,6 +444,9 @@ impl Generator {
     /// Volcanoes and geysers whose x lies in [x0, x1]: (is_volcano, x, vent top y).
     pub fn features_near(&self, x0: i32, x1: i32) -> Vec<(bool, i32, i32)> {
         let mut out = Vec::new();
+        if self.city.is_some() {
+            return out;
+        }
         for g in x0.div_euclid(VG) - 1..=x1.div_euclid(VG) + 1 {
             if let Some((vx, base)) = self.volcano_cell(g) {
                 if vx >= x0 && vx <= x1 {
@@ -434,6 +468,9 @@ impl Generator {
     }
 
     fn volcano_cell(&self, g: i32) -> Option<(i32, i32)> {
+        if self.city.is_some() {
+            return None;
+        }
         let h = hash3(g, 91, self.s);
         if h % 100 >= 55 {
             return None;
@@ -452,6 +489,9 @@ impl Generator {
     }
 
     pub fn spawn(&self) -> (f32, f32) {
+        if self.city.is_some() {
+            return (kingdom::BALCONY.0, kingdom::BALCONY.1 - 17.0);
+        }
         (1.0, (self.surface(1).min(self.surface(2)).min(self.surface(3)) - 10) as f32)
     }
 
@@ -497,6 +537,39 @@ impl Generator {
         self.stamp_trees(cx, cy, &mut cells, &mut rng);
         if y0 < -100 {
             self.stamp_sky(cx, cy, &mut cells, &mut rng);
+        }
+        if self.realm > 0 && (-200..0).contains(&y0) {
+            for (i, cell) in cells.iter_mut().enumerate() {
+                let (x, y) = (x0 + (i % CU) as i32, y0 + (i / CU) as i32);
+                if x.abs() > 370 || y >= 0 {
+                    continue;
+                }
+                let (fore, back) = crate::doom::realms::structure(self.realm, x, y);
+                *cell = if fore == M::Empty { Cell::EMPTY } else { Cell::new(fore, &mut rng) };
+                if fore.city() {
+                    cell.shade = kingdom::texture(fore, x, y);
+                }
+                cell.back = back;
+            }
+        }
+        if let Some(city) = &self.city {
+            for (i, cell) in cells.iter_mut().enumerate() {
+                let (x, y) = (x0 + (i % CU) as i32, y0 + (i / CU) as i32);
+                if x < kingdom::X0 || x >= kingdom::X1 || !(kingdom::Y0..kingdom::Y1).contains(&y) {
+                    continue;
+                }
+                let (fore, back) = city.at(x, y);
+                if let Some(m) = fore {
+                    *cell = if m == M::Empty { Cell::EMPTY } else { Cell::new(m, &mut rng) };
+                    if m.city() {
+                        cell.shade = kingdom::texture(m, x, y);
+                    }
+                    cell.back = back;
+                    if m == M::Empty || y < 0 {
+                        wall[i] = 0;
+                    }
+                }
+            }
         }
         (cells, wall)
     }
@@ -793,6 +866,9 @@ impl Generator {
         }
         let x = g * LG + 60 + (h >> 8) as i32 % (LG - 120);
         if x.abs() < 150 || self.volcano_near(x).is_some() || !self.portals_near(x - 30, x + 30).is_empty() || self.ocean(x) > 0.1 {
+            return None;
+        }
+        if self.city.is_some() && x.abs() < 1500 {
             return None;
         }
         let ground = (x - 12..=x + 12).map(|c| self.surface(c)).max().unwrap_or(0);

@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::cell::Cell;
-use crate::materials::Material;
+use crate::materials::from_id;
 use crate::world::{SavedChunk, CHUNK};
 
 const CU: usize = CHUNK as usize;
@@ -45,6 +45,7 @@ pub struct SaveInfo {
     pub creative: bool,
     pub planet: String,
     pub played: u64,
+    pub doom: bool,
 }
 
 pub fn now() -> u64 {
@@ -64,7 +65,7 @@ pub fn list() -> Vec<SaveInfo> {
         let dir = e.path();
         let Some(meta) = read_meta(&dir) else { continue };
         let get = |k: &str| meta.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.clone()).unwrap_or_default();
-        out.push(SaveInfo { name: get("name"), creative: get("creative") == "true", planet: get("planet_name"), played: get("played").parse().unwrap_or(0), dir });
+        out.push(SaveInfo { name: get("name"), creative: get("creative") == "true", planet: get("planet_name"), played: get("played").parse().unwrap_or(0), doom: get("doom") == "true", dir });
     }
     out.sort_by(|a, b| b.played.cmp(&a.played));
     out
@@ -106,15 +107,6 @@ pub fn write_chunks(dir: &Path, gx: i32, gy: i32, chunks: &[SavedChunk]) -> std:
     std::fs::rename(tmp, planet_file(dir, gx, gy))
 }
 
-fn mat(v: u8) -> Material {
-    if v <= crate::materials::LAST_MATERIAL as u8 {
-        // SAFETY: Material is repr(u8) with contiguous discriminants up to LAST_MATERIAL.
-        unsafe { std::mem::transmute::<u8, Material>(v) }
-    } else {
-        Material::Empty
-    }
-}
-
 pub fn read_chunks(dir: &Path, gx: i32, gy: i32) -> Vec<SavedChunk> {
     let mut out = Vec::new();
     let Ok(mut f) = std::fs::File::open(planet_file(dir, gx, gy)) else { return out };
@@ -135,7 +127,7 @@ pub fn read_chunks(dir: &Path, gx: i32, gy: i32) -> Vec<SavedChunk> {
         let cells: Vec<Cell> = (0..CU * CU)
             .map(|i| {
                 let b = &buf[o + 8 + i * 6..o + 14 + i * 6];
-                Cell { mat: mat(b[0]), life: b[1], temp: b[2], shade: b[3], vel: b[4], clock: 0, back: mat(b[5]) }
+                Cell { mat: from_id(b[0]), life: b[1], temp: b[2], shade: b[3], vel: b[4], clock: 0, back: from_id(b[5]) }
             })
             .collect();
         let w0 = o + 8 + CU * CU * 6;

@@ -25,9 +25,11 @@ pub enum Sfx {
     Chime,
     Dash,
     Thunder,
+    Laser,
+    Slam,
 }
 
-const SFX_COUNT: usize = 16;
+const SFX_COUNT: usize = 18;
 
 impl Sfx {
     fn idx(self) -> usize {
@@ -52,6 +54,8 @@ impl Sfx {
             Sfx::Chime => (0.5, 0.2),
             Sfx::Dash => (0.35, 0.1),
             Sfx::Thunder => (1.0, 1.0),
+            Sfx::Laser => (0.3, 0.07),
+            Sfx::Slam => (0.8, 0.15),
         }
     }
 }
@@ -74,7 +78,7 @@ impl Audio {
     pub async fn new() -> Option<Audio> {
         let mut rng = Rng::new(7);
         let synths: [fn(&mut Rng) -> Vec<f32>; SFX_COUNT] =
-            [whoosh, fireball, throw, boom, pop, zap, freeze, splash, dig, hurt, click, tick, hit, chime, dash, thunder];
+            [whoosh, fireball, throw, boom, pop, zap, freeze, splash, dig, hurt, click, tick, hit, chime, dash, thunder, laser, slam];
         let mut sounds = Vec::new();
         for f in synths {
             sounds.push(load_sound_from_bytes(&wav(&f(&mut rng))).await.ok()?);
@@ -394,4 +398,29 @@ fn rumble(rng: &mut Rng) -> Vec<f32> {
         }
     }
     out
+}
+
+/// A falling saw chirp with a hollow edge: gauntlet fire.
+fn laser(_: &mut Rng) -> Vec<f32> {
+    let n = samples(0.2);
+    let mut phase = 0.0f32;
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / n as f32;
+            phase += (180.0 + 1300.0 * (-t * 7.0).exp()) / RATE as f32;
+            let saw = phase.fract() * 2.0 - 1.0;
+            let hollow = ((phase * 1.5).fract() * 2.0 - 1.0) * 0.5;
+            (saw + hollow) * 0.32 * (1.0 - t).powi(2) * (t / 0.02).min(1.0)
+        })
+        .collect()
+}
+
+/// An armoured impact: deep, with a ringing plate on top.
+fn slam(rng: &mut Rng) -> Vec<f32> {
+    let mut v = thump(rng, 0.8, 32.0, 90.0, 500.0);
+    for (i, s) in v.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        *s += ((TAU * 311.0 * t).sin() + (TAU * 467.0 * t).sin() * 0.6) * 0.09 * (-t * 7.0).exp();
+    }
+    v
 }

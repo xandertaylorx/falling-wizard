@@ -300,6 +300,13 @@ impl Fx {
                 }
                 let Some(c) = world.get(px, py) else { continue };
                 let m = c.mat;
+                if c.back.city() && d <= rf * 0.94 {
+                    world.set_back(px, py, M::Empty);
+                    if self.rng.chance(0.16) {
+                        let (vx, vy) = (dx as f32 * 10.0 + self.rng.rangef(-30.0, 30.0), dy as f32 * 10.0 - self.rng.rangef(30.0, 90.0));
+                        self.debris(px as f32 + 0.5, py as f32 + 0.5, vx, vy, M::Rubble, self_shade(c.back));
+                    }
+                }
                 if c.back.foliage() && d <= rf {
                     world.set_back(px, py, M::Empty);
                     if c.back.flammable() && self.rng.chance(0.3 * fire) {
@@ -360,6 +367,7 @@ impl Fx {
                     let speed = self.rng.rangef(60.0, 170.0) * (1.2 - d / rf * 0.6);
                     let mat = match m {
                         M::Stone | M::Basalt | M::Glass => M::Rubble,
+                        m if m.city() => M::Rubble,
                         M::Grass => M::Dirt,
                         M::Ice => M::Snow,
                         other => other,
@@ -414,7 +422,7 @@ impl Fx {
                 }
                 let (px, py) = (cx + dx, cy + dy);
                 let m = world.mat(px, py);
-                if m == M::Empty && world.back(px, py).foliage() && self.rng.chance(chance) {
+                if m == M::Empty && (world.back(px, py).foliage() || world.back(px, py).city()) && self.rng.chance(chance) {
                     world.set_back(px, py, M::Empty);
                     continue;
                 }
@@ -526,4 +534,10 @@ fn deposit(world: &mut World, p: &Particle) {
             return;
         }
     }
+}
+
+/// Rubble keeps a hint of how light the wall it came from was.
+fn self_shade(m: M) -> u8 {
+    let c = m.base_color();
+    ((c[0] as u32 + c[1] as u32 + c[2] as u32) / 3) as u8
 }

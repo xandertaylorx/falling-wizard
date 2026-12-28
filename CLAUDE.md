@@ -114,6 +114,16 @@ Saving happens every 60 s, before warping, on Pause → Main Menu, and on Quit. 
 - **Animation state:** `Mob` fields `pose`, `walk`, `st` (a behaviour timer), `attack_t` and `angry`.
 - **Exceptions:** Worm and Dragon still use the segment drawing in `mobs.rs`.
 
+### Doom mode (`doom.rs`, `folk.rs`, `kingdom.rs`)
+
+- **Switch:** `WorldOptions.doom`. `Game.reign` is `Some(Box<Reign>)` only in Doom worlds, and normal worlds never touch any of this. Use `Game::with_reign` to run something needing both the reign and the game.
+- **`kingdom.rs`:** the capital, drawn once into a `City` bitmap (solid `fore`, walk-behind `back`) that `Generator::doom` stamps into chunks. Also district names, `/tp` places and masonry textures.
+- **`folk.rs`:** citizens, scientists, soldiers, Doombots and enemies: roles, moods, movement and drawing.
+- **`doom.rs`:** `Reign` holds the kingdom stats, powers, decrees, petitions, events, Doom's drawing (with a cape simulation) and the HUD. `act` handles input and `step` runs the crowd and battles. Explosions reach it through the `blasts` mailbox.
+- **`doom/arcana.rs`:** poses (`Pose`), spell circles (`Sigil`), ascension, souls, chains, Incursion and the giants' AI (`titan`).
+- **`doom/realms.rs`:** the five other realms (`REALMS`, 0 is home): terrain (`planet`, `structure`), sky (`loom`), the tear, the crossing (`paint_crossing`, drawn by the renderer without the lighting passes), conquest (`Journey`) and the art for warriors, champions and the Colossus. Realms are `Planet`s at special galaxy cells, so chunk saves work per realm. `Game::enter_realm` swaps the world.
+- **Doom never uses the wizard's portals, rifts or planets.** Saves add `doom=` and `reign=` to `world.txt`; the ninth `reign` value is the bitmask of conquered realms.
+
 ### 3D worlds (`voxel.rs`, `play3d.rs`)
 
 Choosing "3D ISLAND" on the Create World screen makes a voxel world instead (`WorldOptions::three_d`), played on `Screen::Play3D` through `App::frame3d`, which bypasses the 2D game entirely.

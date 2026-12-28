@@ -59,6 +59,30 @@ Worlds save automatically (every minute, when you warp, and when you leave), inc
 
 <br>
 
+## Doom mode
+
+Press **Doom Mode** on the main menu to put down the staff and rule **Morvenia** as its masked, armoured sovereign. The wizard's portals and planets don't exist here. Doom crosses worlds his own way.
+
+- **Your capital:** a citadel with a throne room, balcony and laboratory, then Sovereign Square, the old town, neon spires with a tram, the barracks, the foundry and the border gates. All of it can be smashed, burned and rebuilt.
+- **Your people:** citizens kneel as you pass, soldiers salute, and Doombots stand guard. Sit on the throne to judge petitions, or address the crowd from the balcony.
+- **Other realms:** press `Z` and he tears the air open with his hands, falls through a shaft of broken realities and lands in one of five worlds: a burning hell, a frozen kingdom, a drowned garden, a ruined Earth and the Null. Break the defenders, beat the champion and take the realm's heart. Every heart makes all your powers 15% stronger.
+- **Your powers:** gauntlet blasts, the Doom Ray, sorcery, wrist rockets, hellfire, an orbital strike, summoned Doombots, stopped time, the Souls of the Damned, a fifty-foot Colossus, Hell Chains and Incursion, which drops a piece of another world on your target. `H` ascends for double power, and raising the force field stops shots in mid-air and throws them back. Also telekinesis, a force field, a shockwave, a ground slam and supersonic flight through walls.
+- **Your rule:** fear, loyalty, unrest and the treasury answer to what you do. Issue decrees with `C`, and put down uprisings, air raids and invasions.
+
+| Key | Action |
+| --- | --- |
+| `F`, then hold `Shift` | Armoured flight, supersonic |
+| Left mouse, `1`-`9` `0` `-` `=` or wheel | Use a power, choose one |
+| Right mouse | Telekinesis |
+| `Z` | Tear a way to another realm |
+| `H` | Ascend |
+| `Q` `R` `G` `X` | Force field, shockwave, ground slam, blink |
+| `V` `K` `C` `E` | Sovereign vision, kneel, decrees, use |
+
+`/tp castle`, `throne`, `lab`, `square`, `town`, `spires`, `foundry`, `barracks` or `gate` gets you around, `/event` starts trouble, and `/realm ashen` (or `frozen`, `drowned`, `broken`, `null`, `morvenia`) crosses worlds.
+
+<br>
+
 ## A world made of pixels
 
 <table>

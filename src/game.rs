@@ -2,6 +2,7 @@
 
 use crate::audio::Sfx;
 use crate::cell::Cell;
+use crate::doom::{realms, Reign};
 use crate::fx::{Fx, MAGIC};
 use crate::materials::Material as M;
 use crate::mobs::Mobs;
@@ -50,6 +51,7 @@ pub struct Controls {
     pub paint: bool,
     pub interact: bool,
     pub secondary_pressed: bool,
+    pub doom: crate::doom::Keys,
 }
 
 /// Chosen on the Create World screen.
@@ -66,11 +68,13 @@ pub struct WorldOptions {
     pub alien_start: bool,
     /// A 3D voxel island instead of the 2D world.
     pub three_d: bool,
+    /// Rule Morvenia as its armoured sovereign, with no way to other worlds.
+    pub doom: bool,
 }
 
 impl WorldOptions {
     pub fn new(seed: u64) -> Self {
-        Self { name: "New World".into(), seed, creative: true, commands: true, creatures: 1, weather: true, alien_start: false, three_d: false }
+        Self { name: "New World".into(), seed, creative: true, commands: true, creatures: 1, weather: true, alien_start: false, three_d: false, doom: false }
     }
 }
 
@@ -119,7 +123,9 @@ pub struct Game {
     pub fizzle: f32,
     spawn: (f32, f32),
     acc: f32,
-    cooldown: f32,
+    pub cooldown: f32,
+    /// The kingdom and everyone in it, in Doom mode.
+    pub reign: Option<Box<Reign>>,
     hitstop: f32,
     booms: f32,
     in_space: bool,
@@ -163,11 +169,12 @@ impl Game {
         Self::with_options(WorldOptions::new(seed))
     }
 
-    pub fn with_options(options: WorldOptions) -> Self {
+    pub fn with_options(mut options: WorldOptions) -> Self {
         let seed = options.seed;
-        let gen = crate::worldgen::Generator::new(seed);
+        options.alien_start &= !options.doom;
+        let gen = if options.doom { Generator::doom(seed) } else { Generator::new(seed) };
         let spawn = gen.spawn();
-        let world = World::new(seed, spawn.0, spawn.1);
+        let world = World::with_gen(gen, seed, spawn.0, spawn.1);
         let player = Player::new(spawn.0, spawn.1);
         let cam = player.center();
         let mut game = Self {
@@ -194,6 +201,7 @@ impl Game {
             spawn,
             acc: 0.0,
             cooldown: 0.0,
+            reign: options.doom.then(|| Box::new(Reign::new(seed))),
             hitstop: 0.0,
             booms: 0.0,
             in_space: false,
@@ -220,6 +228,11 @@ impl Game {
         };
         game.apply_mode();
         game.mobs.density = [0.0, 1.0, 2.2][game.options.creatures.min(2)];
+        if game.options.doom {
+            // The city has its own people; the wizard's beasts stay in the wizard's world.
+            game.mobs.density = 0.0;
+            game.weather.time = 0.70;
+        }
         if !game.options.weather {
             game.weather.set(crate::weather::Sky::Clear);
             game.weather.locked = true;
@@ -231,6 +244,9 @@ impl Game {
             game.enter_planet(p);
         }
         game.chat.clear();
+        if game.options.doom {
+            return game;
+        }
         game.say("Press T to chat or / for commands. Try /help", [200, 200, 220]);
         game
     }
@@ -250,13 +266,24 @@ impl Game {
     /// Creative: can't be hurt and flies forever. Survival: the real thing.
     pub fn apply_mode(&mut self) {
         self.player.god = self.options.creative;
-        self.player.infinite_flight = self.options.creative;
+        self.player.infinite_flight = self.options.creative || self.options.doom;
+        if self.options.doom {
+            self.player.become_doom();
+        }
         self.mobs.peaceful = self.options.creative;
     }
 
     fn refresh_planet_names(&mut self) {
         let names: Vec<String> = Planet::nearest(self.planet.gx, self.planet.gy, 40).iter().map(|p| planet_key(&p.name)).collect();
         PLANET_NAMES.with(|n| *n.borrow_mut() = names);
+    }
+
+    /// Run something on the kingdom with the whole game at hand.
+    pub fn with_reign(&mut self, f: impl FnOnce(&mut Reign, &mut Game)) {
+        if let Some(mut k) = self.reign.take() {
+            f(&mut k, self);
+            self.reign = Some(k);
+        }
     }
 
     /// Shatter an open portal: the surface bursts into glowing shards.
@@ -298,6 +325,9 @@ impl Game {
         self.player = Player::new(self.spawn.0, self.spawn.1);
         self.player.gold = gold;
         self.apply_mode();
+        if let Some(k) = &mut self.reign {
+            k.reset();
+        }
         self.spells.clear();
         self.mobs.clear();
         self.world.recenter(self.spawn.0, self.spawn.1);
@@ -360,6 +390,14 @@ impl Game {
 
     /// Advance one frame. `idle` runs the world without the player acting (menus).
     pub fn update(&mut self, dt: f32, ctl: &Controls, idle: bool) {
+        // Between realms there is no world to run.
+        if let Some((to, t)) = self.reign.as_ref().and_then(|k| k.journey.cross.as_ref()).map(|c| (c.to, c.t)) {
+            self.with_reign(|k, g| k.step_cross(g, dt));
+            if t + dt >= realms::CROSSING {
+                self.enter_realm(to);
+            }
+            return;
+        }
         if self.save_dir.is_some() && !idle {
             self.autosave += dt;
             if self.autosave > 60.0 {
@@ -381,7 +419,7 @@ impl Game {
                 if ctl.secondary {
                     paint(&mut self.world, ax as i32, ay as i32, self.brush_r, M::Empty);
                 }
-            } else {
+            } else if self.reign.is_none() {
                 if self.options.creative {
                     self.player.mana = crate::player::MAX_MANA;
                 }
@@ -449,6 +487,9 @@ impl Game {
                 }
             }
             self.interact(ctl.interact);
+            if !self.sandbox {
+                self.with_reign(|k, g| k.act(g, ctl, dt));
+            }
         }
 
         let mut input = if idle || !alive { Input::default() } else { ctl.input };
@@ -508,11 +549,14 @@ impl Game {
             let day = self.weather.daylight();
             self.mobs.update(&mut self.world, &mut self.player, &mut self.fx, day, dt);
         }
+        self.with_reign(|k, g| k.step(g, dt, idle));
 
         self.hitstop = self.hitstop.max(std::mem::take(&mut self.fx.hitstop));
         self.booms += std::mem::take(&mut self.fx.kick);
         for (x, y, r, kind) in self.fx.explosions.drain(..).collect::<Vec<_>>() {
-            if !idle {
+            if let Some(k) = &mut self.reign {
+                k.blasts.push((x, y, r));
+            } else if !idle {
                 self.player.blast(x, y, r);
             }
             self.mobs.damage_area(x, y, r as f32 * 1.8, r as f32 * 3.0, kind, &mut self.fx);
@@ -647,7 +691,7 @@ impl Game {
 
         // Zoom out a little during big chain reactions.
         self.booms *= (1.0 - 1.5 * dt).max(0.0);
-        let target = if self.booms > 4.0 { 0.75 } else { 1.0 };
+        let target = if self.booms > 4.0 && self.reign.is_none() || self.player.doom && self.player.broom { 0.75 } else { 1.0 };
         self.zoom += (target - self.zoom) * (dt * 2.0).min(1.0);
 
         self.vents(dt);
@@ -877,6 +921,31 @@ impl Game {
         self.refresh_planet_names();
         self.toast(format!("WELCOME TO {}", dest.name), dest.color());
         self.toast(dest.kind.name().to_string(), [200, 200, 220]);
+    }
+
+    /// Doom steps out of the passage into another realm (0 is home).
+    pub fn enter_realm(&mut self, i: usize) {
+        self.save_chunks();
+        self.planet = realms::planet(i);
+        let gen = Generator::realm(self.seed, i);
+        self.spawn = gen.spawn();
+        // Home he lands in his square; elsewhere, wherever the sky opened.
+        let at = if i == 0 { (270.0, -170.0) } else { (0.0, -150.0) };
+        self.world = self.build_world(gen, at);
+        (self.player.x, self.player.y) = at;
+        self.player.grapple = None;
+        self.spells.clear();
+        self.mobs.clear();
+        self.fx.clear();
+        self.fx.flash = 0.6;
+        self.toasts.clear();
+        self.cam = self.player.center();
+        self.in_space = false;
+        if !self.planet.weather {
+            self.weather.set(crate::weather::Sky::Clear);
+        }
+        self.with_reign(|k, g| k.arrive(g, i));
+        self.save();
     }
 
     fn here(&self) -> (i32, i32) {
@@ -1399,6 +1468,10 @@ impl Game {
         kv("creatures", o.creatures.to_string());
         kv("weather", o.weather.to_string());
         kv("alien_start", o.alien_start.to_string());
+        kv("doom", o.doom.to_string());
+        if let Some(k) = &self.reign {
+            kv("reign", k.save());
+        }
         kv("planet", format!("{},{}", self.planet.gx, self.planet.gy));
         kv("planet_name", self.planet.name.clone());
         kv("pos", format!("{},{}", self.player.x, self.player.y));
@@ -1432,7 +1505,7 @@ impl Game {
             let (a, b) = get(k).split_once(',')?;
             Some((a.parse().ok()?, b.parse().ok()?))
         };
-        let planet_at = |gx: i32, gy: i32| if gx == 0 && gy == 0 { Planet::earth() } else { Planet::at(gx, gy).unwrap_or_else(Planet::earth) };
+        let planet_at = |gx: i32, gy: i32| if let Some(i) = realms::at_cell(gx, gy) { realms::planet(i) } else if gx == 0 && gy == 0 { Planet::earth() } else { Planet::at(gx, gy).unwrap_or_else(Planet::earth) };
         let options = WorldOptions {
             name: get("name").to_string(),
             seed: get("seed").parse().ok()?,
@@ -1442,6 +1515,7 @@ impl Game {
             weather: get("weather") != "false",
             alien_start: false,
             three_d: false,
+            doom: get("doom") == "true",
         };
         let alien = get("alien_start") == "true";
         let mut g = Game::with_options(options);
@@ -1473,8 +1547,15 @@ impl Game {
         g.portals = g.portal_mem.remove(&(g.planet.gx, g.planet.gy)).unwrap_or_default();
         let pos = pair("pos").unwrap_or(g.spawn);
         g.spawn = pair("spawn").unwrap_or(pos);
-        let gen = Generator::with_planet(g.seed, g.planet.clone());
+        let gen = if g.options.doom { Generator::realm(g.seed, realms::index(&g.planet)) } else { Generator::with_planet(g.seed, g.planet.clone()) };
         g.world = g.build_world(gen, pos);
+        if let Some(k) = &mut g.reign {
+            k.restore(get("reign"));
+            k.journey.begin(realms::index(&g.planet));
+            if k.journey.here != 0 {
+                k.intro = 9.0;
+            }
+        }
         g.player.x = pos.0;
         g.player.y = pos.1;
         g.player.gold = get("gold").parse().unwrap_or(g.player.gold);
@@ -1504,11 +1585,16 @@ impl Game {
 
     pub fn teleport_to(&mut self, x: f32, y: f32) {
         self.world.recenter(x, y);
-        self.fx.dissolve(&mut self.world, x + 1.5, y + 4.0, 6, 1.0);
+        if self.reign.is_none() {
+            self.fx.dissolve(&mut self.world, x + 1.5, y + 4.0, 6, 1.0);
+        }
         self.player.teleport(x, y + 4.0, &self.world);
         self.player.vy = 0.0;
         self.cam = self.player.center();
         self.mobs.clear();
+        if let Some(k) = &mut self.reign {
+            k.reset();
+        }
     }
 
     /// Chat line from the T / slash prompt.
@@ -1521,7 +1607,7 @@ impl Game {
             return;
         }
         let Some(cmd) = line.strip_prefix('/') else {
-            self.say(format!("<Wizard> {}", line), [235, 230, 220]);
+            self.say(format!("<{}> {}", if self.options.doom { "Doom" } else { "Wizard" }, line), [235, 230, 220]);
             return;
         };
         if !self.options.commands {
@@ -1529,6 +1615,7 @@ impl Game {
             return;
         }
         self.say(format!("/{}", cmd), [150, 145, 160]);
+        let doom = self.options.doom;
         let args: Vec<String> = cmd.split_whitespace().map(|a| a.to_lowercase()).collect();
         let a = |i: usize| args.get(i).map(|s| s.as_str()).unwrap_or("");
         let (px, py) = self.player.center();
@@ -1544,6 +1631,19 @@ impl Game {
                     self.say(l, INFO);
                 }
             }
+            "realm" | "realms" if doom => match realms::find(a(1)) {
+                Some(i) => self.with_reign(|k, g| k.choose_realm(g, i)),
+                None => self.say("/realm morvenia|ashen|frozen|drowned|broken|null", ERR),
+            },
+            "tp" | "planet" | "warp" | "rift" if doom && (a(0) != "tp" || (!matches!(a(1), "spawn") && a(1).parse::<f32>().is_err())) => match crate::kingdom::place(a(1)) {
+                Some(_) if a(0) == "tp" && self.planet.gx != 0 => self.say("That's back in Morvenia. Press Z to go home.", ERR),
+                Some((x, y)) if a(0) == "tp" => {
+                    self.teleport_to(x, y);
+                    self.say(format!("Teleported to the {}", a(1)), OK);
+                }
+                _ => self.say("Doom crosses worlds his own way: press Z, or /realm ashen. In Morvenia try /tp castle, throne, lab, square, town, spires, foundry, barracks, gate", ERR),
+            },
+            "event" if doom => self.with_reign(|k, g| k.start_event(g)),
             "tp" | "planet" | "warp" if {
                 let key = planet_key(&args[1..].join(""));
                 !key.is_empty() && (key == "earth" || Planet::nearest(self.planet.gx, self.planet.gy, 60).iter().any(|p| planet_key(&p.name) == key))
@@ -1819,7 +1919,7 @@ impl Game {
     }
 }
 
-const COMMANDS: [&str; 14] = ["help", "tp", "time", "weather", "summon", "rift", "kill", "heal", "fly", "god", "gold", "pos", "seed", "clear"];
+const COMMANDS: [&str; 15] = ["realm", "help", "tp", "time", "weather", "summon", "rift", "kill", "heal", "fly", "god", "gold", "pos", "seed", "clear"];
 const PLACES: [&str; 25] = ["portal", "landmark", "tower", "arch", "shrine", "stones", "grotto", "grove", "volcano", "geyser", "ruin", "altar", "island", "space", "caves", "lava", "ocean", "beach", "forest", "plains", "jungle", "desert", "tundra", "spawn", "~"];
 
 /// Minecraft-style suggestions for a partly typed command: where the current word
@@ -1839,6 +1939,7 @@ pub fn suggest(buf: &str) -> (usize, Vec<String>) {
             PLANET_NAMES.with(|n| v.extend(n.borrow().iter().filter(|p| p.as_str() != "earth").cloned()));
             v
         }
+        (1, "realm") => ["morvenia", "ashen", "frozen", "drowned", "broken", "null"].iter().map(|s| s.to_string()).collect(),
         (1, "time") => vec!["set".into()],
         (2, "time") if parts[1] == "set" => ["day", "noon", "evening", "night", "midnight"].iter().map(|s| s.to_string()).collect(),
         (1, "weather") => ["clear", "cloudy", "rain", "storm", "fog", "windy"].iter().map(|s| s.to_string()).collect(),
@@ -1856,6 +1957,7 @@ pub fn usage(buf: &str) -> Option<&'static str> {
     let cmd = buf.strip_prefix('/')?.split(' ').next()?;
     Some(match cmd {
         "tp" => "/tp <place>  or  /tp <planet>  or  /tp <x> <y>",
+        "realm" => "/realm <name>   Doom mode: tear a way to another realm",
         "time" => "/time set <day|noon|evening|night|midnight|0-1>",
         "weather" => "/weather <clear|cloudy|rain|storm|fog|windy>",
         "summon" | "spawn" => "/summon <creature> [count]",
