@@ -486,7 +486,7 @@ impl Reign {
                 self.pose_t = 0.0;
                 g.player.broom = true;
                 g.player.facing = 1.0;
-                self.cape = [(0.0, 0.0); 11];
+                self.cloak.reset();
                 return;
             }
             if g.prompt.is_none() {
@@ -505,7 +505,7 @@ impl Reign {
     pub fn step_cross(&mut self, g: &mut Game, dt: f32) {
         (g.player.vx, g.player.vy) = (330.0, (g.time * 2.0).sin() * 30.0);
         g.time += dt;
-        self.move_cape(g, dt);
+        self.pose_body(g, dt);
         if let Some(c) = &mut self.journey.cross {
             c.t += dt;
         }
@@ -561,7 +561,11 @@ impl Reign {
         if self.journey.pause > 0.0 {
             return;
         }
-        let foes = self.folk.iter().filter(|f| f.role.hostile()).count() as i32;
+        // The people of its towns are left out of it.
+        if g.world.gen.town_at(px as i32).is_some() {
+            return;
+        }
+        let foes = self.folk.iter().filter(|f| f.hostile()).count() as i32;
         if g.options.creatures == 0 {
             self.journey.left = 0;
         }
@@ -602,7 +606,7 @@ impl Reign {
         g.fx.flash = 0.7;
         g.fx.shake = 14.0;
         g.sounds.push(Sfx::Thunder);
-        for f in self.folk.iter_mut().filter(|f| f.role.hostile()) {
+        for f in self.folk.iter_mut().filter(|f| f.hostile()) {
             f.hp = f.hp.min(1.0);
         }
     }
@@ -752,26 +756,20 @@ impl Reign {
                 cv.blend(x, y, if k % 3 == 0 { [255, 255, 255] } else { GREEN }, z * 0.7);
             }
         }
-        // The man himself, drawn small and enlarged so he fills the shaft.
-        const SW: usize = 84;
-        const SH: usize = 56;
-        const KEY: Rgb = [255, 0, 255];
-        let mut small = vec![0u8; SW * SH * 4];
-        for q in small.chunks_exact_mut(4) {
-            q[..3].copy_from_slice(&KEY);
-        }
-        let c = p.center();
-        let mut cv = Canvas { px: &mut small, w: SW, h: SH, x0: c.0 as i32 - 50, y0: c.1 as i32 - 28 };
-        self.draw_doom(&mut cv, p, (c.0 + 60.0, c.1 - 6.0), time);
-        let k = (2.6 - open * 1.9) * (t * 2.0).min(1.0);
-        let (ox, oy) = (mx - 50.0 * k + (t * 2.1).sin() * 7.0, my - 26.0 * k + (t * 1.6).sin() * 5.0);
+        // The man himself, filling the shaft.
+        let k = (2.7 - open * 2.0) * (t * 2.0).min(1.0);
         if k > 0.2 && t < CROSSING - 0.25 {
-            for y in 0..(SH as f32 * k) as i32 {
-                for x in 0..(SW as f32 * k) as i32 {
-                    let o = ((y as f32 / k) as usize).min(SH - 1) * SW + ((x as f32 / k) as usize).min(SW - 1);
-                    let q = &small[o * 4..o * 4 + 3];
+            let at = self.stand(p, time);
+            let mut b = Brush::new(28.0, 36.0, 22.0, 1.0, p.facing);
+            look::doom(&mut b, &self.j, Some((&self.cloak, at)), &look::Style { holy: false, rune: 1.0, time });
+            let k = k.round().max(1.0);
+            let b = b.enlarge(k as i32);
+            let (ox, oy) = (mx - b.o.0 + (t * 2.1).sin() * 7.0, my - b.o.1 + 10.0 * k + (t * 1.6).sin() * 5.0);
+            for y in 0..b.h {
+                for x in 0..b.w {
+                    let q = b.px[(y * b.w + x) as usize];
                     let (sx, sy) = (ox as i32 + x, oy as i32 + y);
-                    if q != KEY && sx >= 0 && sy >= 0 && (sx as usize) < w && (sy as usize) < h {
+                    if q[3] > 0 && sx >= 0 && sy >= 0 && (sx as usize) < w && (sy as usize) < h {
                         let d = (sy as usize * w + sx as usize) * 4;
                         let m = lerp3([q[0], q[1], q[2]], col, 0.12);
                         px[d..d + 3].copy_from_slice(&m);
@@ -798,47 +796,6 @@ fn slab(p: &mut impl FnMut(i32, i32, Rgb), (x0, x1): (i32, i32), (y0, y1): (i32,
             }
             p(x, y, mul(c, k));
         }
-    }
-}
-
-/// A horned warrior in its realm's colours.
-pub fn draw_fiend(p: &mut impl FnMut(i32, i32, Rgb), realm: usize, walk: f32, fighting: bool, seed: u32, time: f32) {
-    let r = &REALMS[realm.min(5)];
-    let [d, m, l] = r.hide;
-    let step = (walk.sin() * 1.8).round() as i32;
-    for dy in -4..0 {
-        let s = if dy > -3 { step } else { 0 };
-        p(-1 - s, dy, d);
-        p(1 + s, dy, m);
-    }
-    for dy in -9..=-5 {
-        for dx in -2..=2 {
-            p(dx, dy, if dx == -2 { d } else if dx == 2 || dy == -9 { l } else { m });
-        }
-    }
-    p(0, -7, r.col);
-    p(1, -6, r.col);
-    p(-3, -9, m);
-    p(3, -9, l);
-    // Ragged cloak.
-    for dy in -8..=-2 {
-        p(-3 - ((time * 6.0 + dy as f32 + seed as f32).sin() * 0.7).round() as i32, dy, mul(d, 0.8));
-    }
-    for dx in -1..=2 {
-        p(dx, -12, m);
-        p(dx, -11, if dx > 0 { l } else { m });
-        p(dx, -10, d);
-    }
-    p(1, -11, r.col);
-    p(2, -11, r.col);
-    let bone = [220, 206, 178];
-    for (x, y) in [(-2, -13), (-3, -14), (2, -13), (3, -14), (3, -15)] {
-        p(x, y, bone);
-    }
-    // A blade that burns with whatever the realm is made of.
-    let up = if fighting { -1 } else { 1 };
-    for k in 0..7 {
-        p(3 + k * 2 / 3, -7 + k * up, if k < 2 { d } else if k % 2 == 0 { r.col } else { mul(r.col, 1.4) });
     }
 }
 

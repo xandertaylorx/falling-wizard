@@ -64,22 +64,27 @@ Worlds save automatically (every minute, when you warp, and when you leave), inc
 Press **Doom Mode** on the main menu to put down the staff and rule **Morvenia** as its masked, armoured sovereign. The wizard's portals and planets don't exist here. Doom crosses worlds his own way.
 
 - **Your capital:** a citadel with a throne room, balcony and laboratory, then Sovereign Square, the old town, neon spires with a tram, the barracks, the foundry and the border gates. All of it can be smashed, burned and rebuilt.
-- **Your people:** citizens kneel as you pass, soldiers salute, and Doombots stand guard. Sit on the throne to judge petitions, or address the crowd from the balcony.
+- **Your people:** farmers, bakers, nobles, priests and children go about their day, gossip about what you did last, kneel as you pass and run when it kicks off. Soldiers salute and Doombots stand guard. Sit on the throne to judge petitions, or address the crowd from the balcony.
+- **Towns:** beyond the capital the land is dotted with generated towns, each with its own name, square, houses, stalls and townsfolk, and the other realms have towns of their own. Stand in the square and demand their oath. Some swear, some fight. Sworn towns pay tribute and need defending from raiders.
+- **Heroes:** Emberwing, Granite Jack, Voltline, Mirelle the Grey and Meridian come looking for you. Beat one and they escape, then come back stronger. Beat them again and they kneel: execute them, imprison them, make them serve, or take their power.
+- **Your fists:** `E` chains punches and kicks, `W`+`E` launches, `S`+`E` lifts someone by the throat. Throw them at their friends, or through a wall.
 - **Other realms:** press `Z` and he tears the air open with his hands, falls through a shaft of broken realities and lands in one of five worlds: a burning hell, a frozen kingdom, a drowned garden, a ruined Earth and the Null. Break the defenders, beat the champion and take the realm's heart. Every heart makes all your powers 15% stronger.
-- **Your powers:** gauntlet blasts, the Doom Ray, sorcery, wrist rockets, hellfire, an orbital strike, summoned Doombots, stopped time, the Souls of the Damned, a fifty-foot Colossus, Hell Chains and Incursion, which drops a piece of another world on your target. `H` ascends for double power, and raising the force field stops shots in mid-air and throws them back. Also telekinesis, a force field, a shockwave, a ground slam and supersonic flight through walls.
+- **Your powers:** gauntlet blasts, the Doom Ray, sorcery, wrist rockets, hellfire, an orbital strike, summoned Doombots, stopped time, the Souls of the Damned, a fifty-foot Colossus, Hell Chains and Incursion, which drops a piece of another world on your target. `Tab` brings up twelve more: Mind Transfer, Rewind, Power Siphon, Cosmic Nova, Transmute, Mirror Dooms, Demon Pact, Banish, Shock Armour, Storm Call, Magnetic Crush and the Hand of Doom. `H` ascends for double power, and raising the force field stops shots in mid-air and throws them back. Also telekinesis, a force field, a shockwave, a ground slam and supersonic flight through walls.
 - **Your rule:** fear, loyalty, unrest and the treasury answer to what you do. Issue decrees with `C`, and put down uprisings, air raids and invasions.
 
 | Key | Action |
 | --- | --- |
 | `F`, then hold `Shift` | Armoured flight, supersonic |
 | Left mouse, `1`-`9` `0` `-` `=` or wheel | Use a power, choose one |
+| `Tab` | Swap to the other twelve powers |
+| `E`, `W`+`E`, `S`+`E` | Punch, uppercut, grab by the throat (then `E` to throw) |
 | Right mouse | Telekinesis |
 | `Z` | Tear a way to another realm |
 | `H` | Ascend |
 | `Q` `R` `G` `X` | Force field, shockwave, ground slam, blink |
-| `V` `K` `C` `E` | Sovereign vision, kneel, decrees, use |
+| `V` `K` `C` `E` | Sovereign vision, kneel, decrees, use (at a prompt) |
 
-`/tp castle`, `throne`, `lab`, `square`, `town`, `spires`, `foundry`, `barracks` or `gate` gets you around, `/event` starts trouble, and `/realm ashen` (or `frozen`, `drowned`, `broken`, `null`, `morvenia`) crosses worlds.
+`/tp castle`, `throne`, `lab`, `square`, `town`, `spires`, `foundry`, `barracks` or `gate` gets you around, `/tp west` and `/tp east` visit the next town, `/event` starts trouble, `/hero` (or `/hero voltline`) sends a rival, and `/realm ashen` (or `frozen`, `drowned`, `broken`, `null`, `morvenia`) crosses worlds.
 
 <br>
 

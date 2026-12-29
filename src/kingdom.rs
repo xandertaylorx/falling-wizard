@@ -13,7 +13,19 @@ pub const Y1: i32 = 110;
 /// The city walls; natural land takes over outside them.
 pub const WEST: i32 = -1060;
 pub const EAST: i32 = 1100;
-const W: usize = (X1 - X0) as usize;
+
+/// What a place is built of.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub wall: M,
+    pub frame: M,
+    pub stone: M,
+    pub roofs: [M; 2],
+    pub road: M,
+    pub flat: bool,
+}
+
+pub const GRAUWICK: Palette = Palette { wall: M::Plaster, frame: M::Wood, stone: M::CastleStone, roofs: [M::RoofTile, M::Slate], road: M::Cobble, flat: false };
 /// No solid override here: natural terrain shows.
 const KEEP: u8 = 255;
 
@@ -32,7 +44,14 @@ pub struct City {
     back: Vec<u8>,
     /// Chimneys that smoke, for ambience.
     pub smoke: Vec<(i32, i32)>,
+    /// Front doors, where people live, work and hide.
+    pub doors: Vec<i32>,
     seed: u32,
+    x0: i32,
+    y0: i32,
+    w: i32,
+    h: i32,
+    pal: Palette,
 }
 
 /// How far the land is levelled for the city: 1 inside, 0 far outside.
@@ -116,30 +135,220 @@ const CREST: [&str; 11] = [
 
 impl City {
     pub fn new(seed: u32) -> City {
-        let mut c = City { fore: vec![KEEP; W * (Y1 - Y0) as usize], back: vec![0; W * (Y1 - Y0) as usize], smoke: Vec::new(), seed };
+        let mut c = City::blank(seed, X0, X1, Y0, Y1, GRAUWICK);
         c.build();
         c
     }
 
-    fn idx(x: i32, y: i32) -> Option<usize> {
-        (x >= X0 && x < X1 && y >= Y0 && y < Y1).then(|| (y - Y0) as usize * W + (x - X0) as usize)
+    fn blank(seed: u32, x0: i32, x1: i32, y0: i32, y1: i32, pal: Palette) -> City {
+        let (w, h) = (x1 - x0, y1 - y0);
+        let n = (w * h) as usize;
+        City { fore: vec![KEEP; n], back: vec![0; n], smoke: Vec::new(), doors: Vec::new(), seed, x0, y0, w, h, pal }
+    }
+
+    fn idx(&self, x: i32, y: i32) -> Option<usize> {
+        let (x, y) = (x - self.x0, y - self.y0);
+        (x >= 0 && x < self.w && y >= 0 && y < self.h).then(|| (y * self.w + x) as usize)
+    }
+
+    /// A small town, `half` cells to either side of its square, with its street at y = 0.
+    pub fn town(seed: u32, half: i32, pal: Palette, realm: usize) -> City {
+        let mut c = City::blank(seed, -half - 34, half + 34, -118, 14, pal);
+        for x in -half - 6..=half + 6 {
+            c.fr(x, -118, x, -1, M::Empty);
+            c.fr(x, 0, x, 1, pal.road);
+            c.fr(x, 2, x, 9, pal.stone);
+        }
+        // The square: a well or a statue, stalls, and somewhere to gather.
+        c.lamp(-30);
+        c.lamp(30);
+        if c.h(1, 1) % 2 == 0 {
+            c.br(-6, -5, 6, -1, pal.stone);
+            c.br(-4, -4, 4, -4, M::Water);
+            c.br(-6, -15, -5, -6, pal.frame);
+            c.br(5, -15, 6, -6, pal.frame);
+            for k in 0..6 {
+                c.br(-9 + k, -16 - k, 9 - k, -16 - k, pal.roofs[0]);
+            }
+            c.br(0, -15, 0, -9, M::Steel);
+        } else {
+            c.br(-7, -4, 7, -1, pal.stone);
+            c.br(-4, -9, 4, -5, M::Marble);
+            c.br(-2, -24, 2, -10, M::Marble);
+            c.br(-1, -28, 1, -25, M::Gilt);
+        }
+        for (k, x) in [-20, 18].into_iter().enumerate() {
+            if c.h(k as i32, 6) % 4 > 0 {
+                c.stall(x, k as i32);
+            }
+        }
+        // Buildings out to the edges, tallest near the middle.
+        for side in [-1, 1] {
+            let mut x = 40;
+            let mut k = if side < 0 { 100 } else { 200 };
+            let grand = 1 + c.h(k, 8) % 2;
+            while x < half - 20 {
+                k += 1;
+                let far = x as f32 / half as f32;
+                let q = c.h(k, 9) % 100;
+                let w = if k % 100 == grand { 44 } else { 24 + c.h(k, 10) % 18 };
+                if x + w > half {
+                    break;
+                }
+                let left = if side < 0 { -x - w } else { x };
+                if k % 100 == grand {
+                    if side < 0 { c.hall(left, w, k) } else { c.chapel(left, w, realm) }
+                } else if q < 9 && far > 0.45 && !pal.flat {
+                    c.windmill(left + w / 2, k);
+                } else if q < 17 && far > 0.3 {
+                    c.garden(left, w, k);
+                } else {
+                    let storeys = if far < 0.45 && q % 2 == 0 { 2 } else { 1 + (q % 5 == 0) as i32 };
+                    c.house(left, w, storeys, k);
+                }
+                x += w + 5 + c.h(k, 11) % 10;
+                if c.h(k, 12) % 3 == 0 {
+                    c.lamp(if side < 0 { -x + 3 } else { x - 4 });
+                }
+            }
+            // A gate where the road leaves.
+            let g = side * (half - 4);
+            c.br(g - 8, -34, g - 5, -1, pal.stone);
+            c.br(g + 5, -34, g + 8, -1, pal.stone);
+            c.br(g - 9, -38, g + 9, -33, pal.stone);
+            c.br(g - 8, -40, g - 6, -39, M::Lamp);
+            c.br(g + 6, -40, g + 8, -39, M::Lamp);
+            c.br(g - 2, -37, g + 2, -34, M::Gilt);
+        }
+        c
+    }
+
+    fn stall(&mut self, x: i32, k: i32) {
+        self.br(x - 7, -17, x - 7, -1, self.pal.frame);
+        self.br(x + 7, -17, x + 7, -1, self.pal.frame);
+        self.br(x - 7, -7, x + 7, -5, self.pal.frame);
+        for d in -9..=9i32 {
+            let m = if d.div_euclid(3) % 2 == 0 { M::Banner } else { M::Plaster };
+            self.br(x + d, -21 + d.abs() / 5, x + d, -18 + d.abs() / 5, m);
+        }
+        for d in -6..=6i32 {
+            let m = [M::Flower, M::Gilt, M::Mushroom, M::Blossom][(self.h(k * 9 + d.div_euclid(3), 14) % 4) as usize];
+            self.br(x + d, -8 - (d & 1), x + d, -8, m);
+        }
+    }
+
+    /// Town hall: wide steps, tall windows, a clock.
+    fn hall(&mut self, x: i32, w: i32, k: i32) {
+        let p = self.pal;
+        let (x1, cx) = (x + w - 1, x + w / 2);
+        self.br(x, -40, x1, -1, p.stone);
+        self.br(x, -4, x1, -1, M::CastleStone);
+        for d in 0..5 {
+            self.br(x + 3 + d * (w - 7) / 4, -38, x + 4 + d * (w - 7) / 4, -5, M::Marble);
+        }
+        for d in [-13, 13] {
+            self.window(cx + d, 3, -32, -14, M::Marble);
+        }
+        self.arch(cx, 6, -21, -1, M::Marble);
+        self.arch(cx, 4, -18, -1, p.frame);
+        self.br(cx - 16, -30, cx - 15, -25, M::Lamp);
+        self.br(cx + 15, -30, cx + 16, -25, M::Lamp);
+        self.br(x - 2, -43, x1 + 2, -41, M::Marble);
+        if p.flat {
+            self.battlement(x, x1, -45);
+        } else {
+            for d in 0..14 {
+                self.fr(x - 3 + d, -44 - d, x1 + 3 - d, -44 - d, p.roofs[(self.h(k, 1) % 2) as usize]);
+            }
+        }
+        self.br(cx - 6, -78, cx + 6, -44, p.stone);
+        self.fr(cx - 6, -57, cx + 6, -44, M::Empty);
+        for dy in -4..=4i32 {
+            for dx in -4..=4i32 {
+                if dx * dx + dy * dy <= 17 {
+                    self.b(cx + dx, -68 + dy, if dx * dx + dy * dy > 11 { M::Gilt } else if dx == 0 && dy <= 0 || dy == 0 && dx > 0 { M::Obsidian } else { M::Lamp });
+                }
+            }
+        }
+        self.cone(cx, 8, -79, 1.7, p.roofs[1]);
+        self.doors.push(cx);
+    }
+
+    /// Chapel, shrine or temple, whatever it is they pray to.
+    fn chapel(&mut self, x: i32, w: i32, realm: usize) {
+        let p = self.pal;
+        let (x1, tx) = (x + w - 1, x + 9);
+        self.br(x + 12, -26, x1, -1, p.stone);
+        for d in 0..3 {
+            self.window(x + 20 + d * 8, 2, -19, -8, M::Marble);
+        }
+        for d in 0..16 {
+            self.fr(x + 11 + d * 2 / 3, -27 - d, x1 + 2 - d * 2 / 3, -27 - d, p.roofs[1]);
+        }
+        self.br(tx - 9, -58, tx + 9, -1, p.stone);
+        self.arch(tx, 5, -17, -1, M::Marble);
+        self.arch(tx, 3, -14, -1, p.frame);
+        self.window(tx, 3, -46, -32, M::Marble);
+        let glow = if realm == 0 { M::Pane } else { M::Neon };
+        for d in -3..=3i32 {
+            self.br(tx + d, -26 + d.abs(), tx + d, -20 - d.abs(), glow);
+        }
+        self.cone(tx, 11, -59, 2.6, p.roofs[1]);
+        self.doors.push(tx);
+    }
+
+    fn windmill(&mut self, cx: i32, k: i32) {
+        let p = self.pal;
+        for y in 0..44 {
+            let r = 11 - y / 9;
+            self.br(cx - r, -1 - y, cx + r, -1 - y, if y < 5 { p.stone } else { p.wall });
+        }
+        self.arch(cx, 3, -14, -1, p.frame);
+        self.br(cx - 2, -32, cx + 2, -26, M::Pane);
+        self.cone(cx, 8, -45, 1.1, p.roofs[0]);
+        let turn = (self.h(k, 2) % 90) as f32 * 0.0174;
+        for q in 0..4 {
+            let a = turn + q as f32 * 1.5708;
+            for d in 2..32 {
+                for e in 0..if d > 6 { 5 } else { 1 } {
+                    let (x, y) = (cx as f32 + a.cos() * d as f32 - a.sin() * e as f32, -44.0 + a.sin() * d as f32 + a.cos() * e as f32);
+                    self.b(x as i32, y as i32, if e == 0 || d % 6 == 0 { p.frame } else { M::Plaster });
+                }
+            }
+        }
+        self.doors.push(cx);
+    }
+
+    fn garden(&mut self, x: i32, w: i32, k: i32) {
+        let f = self.pal.frame;
+        for d in 0..w {
+            let g = self.h(k * 40 + d, 5);
+            if d % 5 == 0 {
+                self.br(x + d, -7, x + d, -1, f);
+            } else if d % 5 < 4 && d % 2 == 0 {
+                self.br(x + d, -3 - g % 5, x + d, -2, M::Plant);
+                self.b(x + d, -4 - g % 5, if g % 3 == 0 { M::Flower } else { M::Plant });
+            }
+        }
+        self.br(x, -5, x + w - 1, -5, f);
+        self.br(x, -2, x + w - 1, -2, f);
     }
 
     /// Solid layer (None leaves the land as it is) and backdrop at a cell.
     pub fn at(&self, x: i32, y: i32) -> (Option<M>, M) {
-        match Self::idx(x, y) {
+        match self.idx(x, y) {
             Some(i) => ((self.fore[i] != KEEP).then(|| crate::materials::from_id(self.fore[i])), crate::materials::from_id(self.back[i])),
             None => (None, M::Empty),
         }
     }
 
     fn f(&mut self, x: i32, y: i32, m: M) {
-        if let Some(i) = Self::idx(x, y) {
+        if let Some(i) = self.idx(x, y) {
             self.fore[i] = m as u8;
         }
     }
     fn b(&mut self, x: i32, y: i32, m: M) {
-        if let Some(i) = Self::idx(x, y) {
+        if let Some(i) = self.idx(x, y) {
             self.back[i] = m as u8;
         }
     }
@@ -197,11 +406,11 @@ impl City {
         }
     }
     fn lamp(&mut self, x: i32) {
-        self.br(x, -13, x, -1, M::Steel);
-        self.br(x - 1, -1, x + 1, -1, M::Steel);
-        self.br(x - 1, -17, x + 1, -14, M::Lamp);
-        self.br(x - 2, -18, x + 2, -18, M::Steel);
-        self.b(x, -19, M::Gilt);
+        self.br(x, -23, x, -1, M::Steel);
+        self.br(x - 1, -2, x + 1, -1, M::Steel);
+        self.br(x - 1, -28, x + 1, -24, M::Lamp);
+        self.br(x - 2, -29, x + 2, -29, M::Steel);
+        self.b(x, -30, M::Gilt);
     }
     fn battlement(&mut self, x0: i32, x1: i32, y: i32) {
         self.fr(x0 - 2, y, x1 + 2, y + 2, M::CastleStone);
@@ -241,21 +450,22 @@ impl City {
     }
 
     fn house(&mut self, x: i32, w: i32, storeys: i32, k: i32) {
-        const S: i32 = 15;
+        const S: i32 = 19;
+        let pal = self.pal;
         let (x1, top) = (x + w - 1, -storeys * S - 3);
-        let roof = if self.h(k, 1) % 2 == 0 { M::RoofTile } else { M::Slate };
-        self.br(x, top, x1, -1, M::Plaster);
-        self.br(x, -4, x1, -1, M::CastleStone);
+        let roof = pal.roofs[(self.h(k, 1) % 2) as usize];
+        self.br(x, top, x1, -1, pal.wall);
+        self.br(x, -4, x1, -1, pal.stone);
         // Timber frame.
         for px in [x, x + 1, x1 - 1, x1] {
-            self.br(px, top, px, -1, M::Wood);
+            self.br(px, top, px, -1, pal.frame);
         }
         for s in 0..=storeys {
             let y = if s == 0 { -4 } else { -s * S - 3 };
-            self.br(x, y, x1, y + 1, M::Wood);
+            self.br(x, y, x1, y + 1, pal.frame);
             if s > 0 && s < storeys {
                 // Each storey juts out a little over the one below.
-                self.br(x - 1, y - 1, x1 + 1, y, M::Wood);
+                self.br(x - 1, y - 1, x1 + 1, y, pal.frame);
             }
         }
         let bays = (w / 11).max(1);
@@ -265,22 +475,23 @@ impl City {
             for b in 0..bays {
                 let cx = x + bw / 2 + b * bw;
                 if b > 0 {
-                    self.br(cx - bw / 2, yb - 10, cx - bw / 2, yb + 1, M::Wood);
+                    self.br(cx - bw / 2, yb - 14, cx - bw / 2, yb + 1, pal.frame);
                 }
                 if s == 0 && b == (self.h(k, 2) % bays) {
-                    self.br(cx - 3, -11, cx + 3, -1, M::CastleStone);
-                    self.br(cx - 2, -10, cx + 2, -1, M::Wood);
-                    self.b(cx + 1, -5, M::Gilt);
-                    self.br(cx + 5, -10, cx + 5, -9, M::Lamp);
+                    self.br(cx - 4, -17, cx + 4, -1, pal.stone);
+                    self.br(cx - 3, -16, cx + 3, -1, pal.frame);
+                    self.b(cx + 2, -8, M::Gilt);
+                    self.br(cx + 6, -14, cx + 6, -12, M::Lamp);
+                    self.doors.push(cx);
                 } else if self.h(k * 7 + s, b) % 5 == 0 && s > 0 {
-                    for d in 0..9 {
-                        self.b(cx - 4 + d, yb - d, M::Wood);
-                        self.b(cx + 4 - d, yb - d, M::Wood);
+                    for d in 0..12 {
+                        self.b(cx - 5 + d, yb - d, pal.frame);
+                        self.b(cx + 6 - d, yb - d, pal.frame);
                     }
                 } else {
-                    self.br(cx - 3, yb - 8, cx + 3, yb - 1, M::Wood);
-                    self.br(cx - 2, yb - 7, cx + 2, yb - 2, M::Pane);
-                    self.br(cx, yb - 7, cx, yb - 2, M::Wood);
+                    self.br(cx - 3, yb - 11, cx + 3, yb - 1, pal.frame);
+                    self.br(cx - 2, yb - 10, cx + 2, yb - 2, M::Pane);
+                    self.br(cx, yb - 10, cx, yb - 2, pal.frame);
                     if self.h(k + s, b + 9) % 2 == 0 {
                         for d in -3..=3 {
                             self.b(cx + d, yb, if d % 2 == 0 { M::Flower } else { M::Plant });
@@ -293,25 +504,28 @@ impl City {
         if self.h(k, 3) % 3 == 0 {
             for ax in x - 1..=x1 + 1 {
                 let stripe = if ax.div_euclid(3) % 2 == 0 { M::Banner } else { M::Plaster };
-                self.br(ax, -16, ax, -14, stripe);
+                self.br(ax, -21, ax, -18, stripe);
             }
         }
-        if self.h(k, 4) % 2 == 0 {
+        if pal.flat {
+            self.battlement(x, x1, top - 2);
+            self.chimney(x1 - 5, top - 9, top - 3, 1, pal.stone);
+        } else if self.h(k, 4) % 2 == 0 {
             // Gable end to the street.
             let half = w / 2 + 3;
             let cx = x + w / 2;
             let h = (half as f32 * 1.15) as i32;
             for d in 0..=h {
                 let r = half - (d as f32 / 1.15) as i32;
-                self.br(cx - r, top - 1 - d, cx + r, top - 1 - d, M::Plaster);
+                self.br(cx - r, top - 1 - d, cx + r, top - 1 - d, pal.wall);
                 for t in 0..3 {
                     self.f(cx - r - t, top - d, roof);
                     self.f(cx + r + t, top - d, roof);
                 }
             }
-            self.br(cx, top - h + 3, cx, top, M::Wood);
-            self.br(cx - half + 6, top - 6, cx + half - 6, top - 6, M::Wood);
-            self.window(cx, 2, top - h / 2 - 4, top - h / 2 + 2, M::Wood);
+            self.br(cx, top - h + 3, cx, top, pal.frame);
+            self.br(cx - half + 6, top - 6, cx + half - 6, top - 6, pal.frame);
+            self.window(cx, 2, top - h / 2 - 4, top - h / 2 + 2, pal.frame);
             self.fr(cx - 2, top - h - 1, cx + 2, top - h, roof);
             self.chimney(x + w / 4, top - h + 1, top - h / 2 + 3, 1, M::Brick);
         } else {

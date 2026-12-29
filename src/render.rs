@@ -155,8 +155,18 @@ uniform vec2 u_sun;
 uniform float u_sunk;
 uniform float u_warm;
 uniform float u_torch;
+uniform sampler2D Fine;
+uniform vec4 u_fine;
 void main() {
     vec4 alb = texture2D(Texture, uv);
+    // Characters sit on top of the cells and take the same light.
+    vec4 fig = vec4(0.0);
+    if (u_fine.z > 0.0) {
+        vec2 f = (uv - u_fine.xy) * u_fine.zw;
+        if (f.x > 0.0 && f.y > 0.0 && f.x < 1.0 && f.y < 1.0) fig = texture2D(Fine, f);
+    }
+    bool body = fig.a > 0.3;
+    if (body) alb.rgb = fig.rgb;
     // Sun shafts: march towards the sun counting open sky; trees and terrain in the way
     // carve the light into beams.
     vec3 rays = vec3(0.0);
@@ -177,6 +187,7 @@ void main() {
         rays = mix(vec3(1.0, 0.88, 0.62), vec3(1.0, 0.6, 0.32), u_warm) * acc * fall * fall * u_sunk * 0.34;
     }
     vec4 em = texture2D(Emit, uv);
+    if (body) em = vec4(em.rgb * 0.3, 1.0);
     vec2 luv = vec2(uv.x, mix(uv.y, 1.0 - uv.y, u_flip));
     vec3 L = texture2D(Light, luv).rgb * 8.0;
     float d = length((uv - u_player) * u_size);
@@ -185,6 +196,8 @@ void main() {
     L = max(L, vec3(alb.a * 0.97, alb.a, alb.a * 1.03));
     L += vec3(u_flash);
     L = max(L, vec3(u_ambient));
+    // Nobody bleaches out for standing next to a lamp.
+    if (body) L = L / max(1.0, max(L.r, max(L.g, L.b)) / 1.1);
     vec3 col;
     bool skypx = abs(em.a - 0.5) < 0.03;
     if (skypx) {
@@ -197,6 +210,7 @@ void main() {
         col += rays * (0.15 + 0.35 * alb.a);
         col = 1.0 - exp(-col * 1.35);
         col = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 1.15);
+        if (body && fig.a < 0.8) col = max(col, fig.rgb);
     }
     // Grading: warm, golden highlights and cool, blue shadows; warmer still at dawn and
     // dusk. A gentle S-curve gives it punch.
@@ -243,6 +257,9 @@ pub struct Renderer {
     pub rays: f32,
     pub flip: f32,
     lens_tmp: Vec<u8>,
+    /// Doom mode's people, a pixel to a cell, on a layer of their own.
+    fine: crate::figure::Fine,
+    fine_tex: Texture2D,
 }
 
 impl Renderer {
@@ -269,8 +286,9 @@ impl Renderer {
                     ("u_sunk", UniformType::Float1),
                     ("u_warm", UniformType::Float1),
                     ("u_torch", UniformType::Float1),
+                    ("u_fine", UniformType::Float4),
                 ],
-                &["Light", "Emit"],
+                &["Light", "Emit", "Fine"],
             ),
             far: Vec::new(),
             near: Vec::new(),
@@ -282,6 +300,8 @@ impl Renderer {
             rays: 24.0,
             flip: 0.0,
             lens_tmp: Vec::new(),
+            fine: Default::default(),
+            fine_tex: Texture2D::from_image(&Image::gen_image_color(4, 4, Color::new(0.0, 0.0, 0.0, 0.0))),
         }
     }
 
@@ -597,12 +617,14 @@ impl Renderer {
             game.spells.draw(&mut cv, time);
             let (ax, ay) = game.aim;
             if let Some(k) = &game.reign {
-                if game.player.on_ground && game.player.vx.abs() > 4.0 && !k.is_aiming() {
+                if k.brawling() {
+                } else if game.player.on_ground && game.player.vx.abs() > 4.0 && !k.is_aiming() {
                     game.player.facing = game.player.vx.signum();
                 } else if (ax - ppx).abs() > 2.0 && !k.sitting {
                     game.player.facing = (ax - ppx).signum();
                 }
-                k.draw(&mut cv, &game.player, (ax, ay), time, night);
+                self.fine.begin(view.x0, view.y0, view.w, view.h);
+                k.draw(&mut cv, &mut self.fine, &game.player, time, night);
             } else {
                 let ready = game.cast_ready();
                 game.player.draw(&mut cv, ax, ay, ready);
@@ -708,6 +730,19 @@ impl Renderer {
         self.comp.set_uniform("u_sunk", sun_k);
         self.comp.set_uniform("u_warm", warm);
         // Doom carries no staff to light his way, only the glow of his armour.
+        let fine = game.reign.is_some();
+        if fine {
+            let (fw, fh) = (self.fine.w, self.fine.h);
+            if self.fine_tex.width() as i32 != fw || self.fine_tex.height() as i32 != fh {
+                self.fine_tex = Texture2D::from_rgba8(fw as u16, fh as u16, &self.fine.px);
+                self.fine_tex.set_filter(FilterMode::Nearest);
+            } else {
+                self.fine_tex.update_from_bytes(fw as u32, fh as u32, &self.fine.px);
+            }
+        }
+        self.comp.set_texture("Fine", self.fine_tex.clone());
+        let m = MARGIN as f32;
+        self.comp.set_uniform("u_fine", if fine { vec4(m / wf, m / hf, wf / view.w as f32, hf / view.h as f32) } else { Vec4::ZERO });
         self.comp.set_uniform("u_torch", if game.reign.is_some() { 0.45f32 } else { 1.0 });
         draw_texture_ex(&self.alb_tex, ox, oy, WHITE, DrawTextureParams { dest_size: Some(vec2(wf * s, hf * s)), ..Default::default() });
         gl_use_default_material();

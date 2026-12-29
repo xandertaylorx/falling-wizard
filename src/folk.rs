@@ -1,5 +1,6 @@
 //! The people of Morvenia, their guards, and those who would see the crown fall.
 
+use crate::figure::{Act, Brush, Fine, Job, Joints, FINE};
 use crate::materials::Material as M;
 use crate::render::Canvas;
 use crate::world::World;
@@ -21,11 +22,13 @@ pub enum Role {
     Champion(u8),
     /// Doom's own giant.
     Colossus,
+    /// One of the Vanguard (their index).
+    Hero(u8),
 }
 
 impl Role {
     pub fn hostile(self) -> bool {
-        matches!(self, Role::Rebel | Role::Invader | Role::Drone | Role::Mech | Role::Fiend(_) | Role::Champion(_))
+        matches!(self, Role::Rebel | Role::Invader | Role::Drone | Role::Mech | Role::Fiend(_) | Role::Champion(_) | Role::Hero(_))
     }
     pub fn guard(self) -> bool {
         matches!(self, Role::Soldier | Role::Bot | Role::Colossus)
@@ -42,7 +45,7 @@ impl Role {
     }
     /// Too heavy to throw about.
     pub fn heavy(self) -> bool {
-        self.titan() || self == Role::Mech
+        self.titan() || matches!(self, Role::Mech | Role::Hero(1))
     }
     /// How long it takes to climb out of the ground.
     pub fn rise_time(self) -> f32 {
@@ -51,13 +54,15 @@ impl Role {
     /// Width and height in cells.
     pub fn size(self) -> (f32, f32) {
         match self {
-            Role::Bot => (4.0, 11.0),
+            Role::Bot => (4.0, 16.0),
             Role::Drone => (9.0, 5.0),
-            Role::Mech => (13.0, 19.0),
-            Role::Fiend(_) => (4.0, 12.0),
+            Role::Mech => (13.0, 24.0),
+            Role::Fiend(_) => (4.0, 16.0),
+            Role::Hero(1) => (9.0, 25.0),
+            Role::Hero(_) => (4.0, 16.0),
             Role::Champion(_) => (16.0, 48.0),
             Role::Colossus => (16.0, 52.0),
-            _ => (3.0, 9.0),
+            _ => (3.0, 14.0),
         }
     }
     pub fn max_hp(self) -> f32 {
@@ -72,6 +77,8 @@ impl Role {
             Role::Fiend(_) => 85.0,
             Role::Champion(_) => 3200.0,
             Role::Colossus => 2600.0,
+            Role::Hero(1) => 1500.0,
+            Role::Hero(_) => 950.0,
         }
     }
 }
@@ -86,6 +93,12 @@ pub enum Mood {
     Fight,
     /// In irons, walking to the dungeon.
     Arrested,
+    /// Beaten, and knows it.
+    Broken,
+    /// Deep in conversation.
+    Talk,
+    /// Busy with their trade.
+    Work,
 }
 
 pub struct Folk {
@@ -113,6 +126,34 @@ pub struct Folk {
     pub hurt: f32,
     /// Seconds left climbing out of the ground.
     pub rise: f32,
+    pub job: Job,
+    pub j: Joints,
+    pub max: f32,
+    /// Fights for Doom whatever they were born as; and for how much longer, if it wears off.
+    pub turned: bool,
+    pub turn_t: f32,
+    /// What they really think of him, -1 to 1.
+    pub heart: f32,
+    /// Where they've decided to go.
+    pub goal: Option<f32>,
+    /// Behind a closed door for this long.
+    pub inside: f32,
+    /// Turned to marble.
+    pub stone: f32,
+    /// Something they're in the middle of: a blow, a throw. (what, seconds left, length)
+    pub act: Option<(Act, f32, f32)>,
+    /// Already struck from the enemy's roll.
+    pub counted: bool,
+    /// Scared stiff, or just knocked silly.
+    pub stun: f32,
+    /// Out-thinking: next time they'll change their mind.
+    pub think: f32,
+    pub side: f32,
+    pub shots: u32,
+    /// How far they fly from the ground, for heroes who do.
+    pub air: bool,
+    /// Bound to him for a while, then back where it came from.
+    pub pact: bool,
 }
 
 fn blocked(world: &World, x: f32, y: f32, (w, h): (f32, f32)) -> bool {
@@ -144,7 +185,44 @@ impl Folk {
             ground: false,
             hurt: 0.0,
             rise: 0.0,
+            job: match role {
+                Role::Scientist => Job::Scientist,
+                Role::Soldier => Job::Soldier,
+                Role::Rebel => Job::Rebel,
+                Role::Invader => Job::Invader,
+                _ => Job::pick(seed),
+            },
+            j: Joints::default(),
+            max: role.max_hp(),
+            turned: false,
+            turn_t: 0.0,
+            heart: (seed >> 9 & 255) as f32 / 128.0 - 1.0,
+            goal: None,
+            inside: 0.0,
+            stone: 0.0,
+            act: None,
+            counted: false,
+            stun: 0.0,
+            think: 0.0,
+            side: if seed & 4 == 0 { 1.0 } else { -1.0 },
+            shots: seed % 3,
+            air: false,
+            pact: false,
         }
+    }
+
+    pub fn hostile(&self) -> bool {
+        self.role.hostile() && !self.turned && self.mood != Mood::Broken
+    }
+    pub fn guard(&self) -> bool {
+        self.role.guard() || self.turned && self.role.hostile()
+    }
+    /// Nobody can see or touch them.
+    pub fn gone(&self) -> bool {
+        self.inside > 0.0
+    }
+    pub fn play(&mut self, a: Act, secs: f32) {
+        self.act = Some((a, secs, secs));
     }
 
     pub fn center(&self) -> (f32, f32) {
@@ -152,6 +230,9 @@ impl Folk {
     }
 
     pub fn hit(&self, x: f32, y: f32, pad: f32) -> bool {
+        if self.gone() {
+            return false;
+        }
         let (w, h) = self.role.size();
         (x - self.x).abs() < w * 0.5 + pad && y > self.y - h - pad && y < self.y + pad
     }
@@ -192,6 +273,10 @@ impl Folk {
                 self.x = nx;
                 self.y -= k as f32;
             } else {
+                if want != 0.0 && self.ground && self.thrown <= 0.0 && !self.role.titan() {
+                    // Over it, then.
+                    self.vy = -105.0;
+                }
                 impact = impact.max(self.vx.abs());
                 self.vx *= -0.3;
                 break;
@@ -226,255 +311,146 @@ impl Folk {
         impact
     }
 
-    /// Everyone is drawn from a few blocks of colour picked by their seed.
-    pub fn draw(&self, cv: &mut Canvas, time: f32) {
-        let (cx, fy) = (self.x.floor() as i32, self.y.round() as i32);
-        let f = if self.face >= 0.0 { 1 } else { -1 };
-        let flash = self.hurt > 0.0 && (!self.role.titan() || (time * 24.0) as i32 % 6 == 0);
-        let (ground, sunk) = (fy, (self.rise.max(0.0) / self.role.rise_time() * self.role.size().1 * 1.15) as i32);
-        let fy = fy + sunk;
-        let mut p = |dx: i32, dy: i32, c: [u8; 3]| {
-            if sunk == 0 || fy + dy < ground {
-                cv.put(cx + dx * f, fy + dy, if flash { [255, 255, 255] } else { c });
-            }
-        };
+    /// How tall they're drawn, in cells.
+    pub fn tall(&self) -> f32 {
         match self.role {
-            Role::Fiend(r) => return crate::doom::realms::draw_fiend(&mut p, r as usize, self.walk, self.mood == Mood::Fight && self.fire_t > 0.3, self.seed, time),
-            Role::Champion(r) => return crate::doom::realms::draw_champion(&mut p, r as usize, self.walk, self.fire_t - 1.0, time),
-            Role::Colossus => return crate::doom::realms::draw_colossus(&mut p, self.walk, self.fire_t - 0.7, time),
-            Role::Drone => {
-                let tilt = (self.vx * 0.02).clamp(-1.0, 1.0);
-                for dx in -4..=4i32 {
-                    let y = -3 + (dx as f32 * f as f32 * tilt * 0.4) as i32;
-                    p(dx, y, [74, 82, 104]);
-                    if dx.abs() < 3 {
-                        p(dx, y + 1, [48, 54, 72]);
-                        p(dx, y - 1, [108, 118, 140]);
-                    }
-                }
-                let spin = (time * 40.0) as i32 % 2 == 0;
-                for s in [-4, 4] {
-                    for k in -1..=1 {
-                        if spin || k == 0 {
-                            p(s + k, -5, [190, 200, 214]);
-                        }
-                    }
-                }
-                p(2, -2, [255, 70, 60]);
-                return;
-            }
-            Role::Mech => {
-                let step = (self.walk * 0.5).sin();
-                let (a, b) = ((step * 2.0) as i32, (-step * 2.0) as i32);
-                for (off, c) in [(-3 + a, [54, 60, 82]), (3 + b, [72, 80, 106])] {
-                    for dy in -8..0 {
-                        for dx in 0..3 {
-                            p(off + dx - 1, dy, if dx == 0 { [40, 44, 62] } else { c });
-                        }
-                    }
-                    for dx in -2..=3 {
-                        p(off + dx, -1, [38, 42, 58]);
-                    }
-                }
-                for dy in -18..-7 {
-                    let half = if dy < -16 || dy > -10 { 4 } else { 6 };
-                    for dx in -half..=half {
-                        let c = if dx == -half { [48, 54, 76] } else if dy == -18 || dx == half { [142, 154, 182] } else { [86, 96, 126] };
-                        p(dx, dy, c);
-                    }
-                }
-                for dx in 1..=5 {
-                    p(dx, -15, [255, 96, 60]);
-                    p(dx, -14, [150, 40, 34]);
-                }
-                for dx in 4..=10 {
-                    p(dx, -11, [52, 56, 74]);
-                    p(dx, -10, [36, 40, 54]);
-                }
-                p(-2, -12, [220, 220, 230]);
-                p(-2, -11, [200, 50, 50]);
-                return;
-            }
-            Role::Bot => {
-                let s = [128, 138, 150];
-                let (l, d) = ([204, 212, 220], [74, 82, 94]);
-                let g = [32, 104, 54];
-                let step = (self.walk.sin() * 1.6) as i32;
-                let air = !self.ground;
-                for dy in -4..0 {
-                    p(-1 + if dy > -3 { step } else { 0 }, dy, d);
-                    p(1 - if dy > -3 { step } else { 0 }, dy, s);
-                }
-                if air {
-                    for k in 0..3 {
-                        p(-1, k, [150 - k as u8 * 40, 255, 190]);
-                        p(1, k, [150 - k as u8 * 40, 255, 190]);
-                    }
-                }
-                for dy in -8..=-4 {
-                    for dx in -2..=2 {
-                        p(dx, dy, if dy == -4 { d } else if dx == 2 { l } else { s });
-                    }
-                }
-                p(1, -7, [120, 255, 160]);
-                for dy in -8..=-2 {
-                    p(-3, dy, g);
-                }
-                // A copy of its master's mask.
-                for dx in -1..=2 {
-                    p(dx, -11, s);
-                    p(dx, -10, if dx == 0 || dx == 2 { [130, 255, 160] } else { l });
-                    p(dx, -9, if dx == -1 { s } else { d });
-                }
-                match self.mood {
-                    Mood::Kneel | Mood::Salute => {
-                        p(3, -8, s);
-                        p(3, -9, s);
-                        p(3, -10, l);
-                    }
-                    Mood::Fight => {
-                        for dx in 2..=5 {
-                            p(dx, -7, l);
-                        }
-                    }
-                    _ => {
-                        p(3, -7, d);
-                        p(3, -6, d);
-                        p(3, -5, d);
-                    }
-                }
-                return;
-            }
-            _ => {}
-        }
-        let h = |k: u32| crate::noise::hash3(self.seed as i32, k as i32, 77);
-        let skin = [[236, 196, 160], [214, 168, 130], [160, 112, 80], [110, 76, 56]][(h(1) % 4) as usize];
-        let hair = [[60, 42, 32], [30, 26, 30], [150, 96, 48], [196, 190, 184], [120, 48, 32]][(h(2) % 5) as usize];
-        let coat = match self.role {
-            Role::Scientist => [222, 228, 232],
-            Role::Soldier => [70, 86, 78],
-            Role::Rebel => [84, 60, 48],
-            Role::Invader => [62, 78, 138],
-            _ => [[132, 60, 56], [62, 84, 124], [110, 92, 58], [92, 66, 110], [60, 104, 84], [150, 118, 70], [78, 78, 90]][(h(3) % 7) as usize],
-        };
-        let dark = [coat[0] / 3 * 2, coat[1] / 3 * 2, coat[2] / 3 * 2];
-        let legs = if self.role == Role::Soldier { [44, 50, 52] } else { [[52, 46, 52], [70, 54, 42], [42, 50, 66]][(h(4) % 3) as usize] };
-        let skirt = self.role == Role::Citizen && h(5) % 2 == 0;
-        let tumbling = self.held || self.thrown > 0.0;
-        // How far down the body has sunk.
-        let sink = match self.mood {
-            Mood::Kneel if !tumbling => 3,
-            _ => 0,
-        };
-        if tumbling {
-            let k = (time * 20.0 + self.seed as f32).sin();
-            p(-2, -2 + k as i32, legs);
-            p(2, -2 - k as i32, legs);
-            p(-1, -3, legs);
-            p(1, -3, legs);
-        } else if sink > 0 {
-            for dx in -2..=1 {
-                p(dx, -1, legs);
-            }
-            p(1, -2, legs);
-        } else {
-            let step = if self.vx.abs() > 2.0 { (self.walk.sin() * 1.5).round() as i32 } else { 0 };
-            for dy in -3..0 {
-                let s = if dy > -3 { step } else { 0 };
-                if skirt && dy < -1 {
-                    for dx in -1..=1 {
-                        p(dx, dy, if dx < 0 { dark } else { coat });
-                    }
-                } else {
-                    p(-1 + s, dy, legs);
-                    p(1 - s, dy, legs);
-                }
-            }
-        }
-        let lean = if sink > 0 { 1 } else { 0 };
-        for dy in -6..=-4 {
-            for dx in -1..=1 {
-                p(dx + lean, dy + sink, if dx < 0 { dark } else { coat });
-            }
-        }
-        // Arms.
-        let wave = (time * 12.0 + self.seed as f32).sin() > 0.0;
-        match self.mood {
-            Mood::Cheer => {
-                for k in 0..3 {
-                    p(2, -7 - k + wave as i32, if k == 2 { skin } else { coat });
-                    p(-2, -7 - k + !wave as i32, if k == 2 { skin } else { coat });
-                }
-            }
-            Mood::Flee if !tumbling => {
-                p(2, -7, skin);
-                p(-2, -7, skin);
-            }
-            Mood::Salute => {
-                p(2, -6, coat);
-                p(3, -7, coat);
-                p(2, -8, skin);
-            }
-            Mood::Arrested => {
-                p(2, -5, [180, 186, 196]);
-                p(2, -4, [180, 186, 196]);
-            }
-            Mood::Fight | Mood::Stroll if self.role.guard() || self.role.hostile() => {
-                let drop = if self.mood == Mood::Fight { 0 } else { 1 };
-                for dx in 0..=4 {
-                    p(dx, -5 + if dx < 3 { drop } else { 0 }, [40, 42, 48]);
-                }
-                p(1, -5, skin);
-            }
-            _ => {
-                p(-2 + lean, -5 + sink, dark);
-                p(2 + lean, -5 + sink, coat);
-                p(2 + lean, -4 + sink, skin);
-            }
-        }
-        // Head, bowed when kneeling.
-        let (hx, hy) = (if sink > 0 { 2 } else { 0 }, sink + if sink > 0 { 1 } else { 0 });
-        for dx in -1..=1 {
-            p(dx + hx, -8 + hy, if dx < 0 { hair } else { skin });
-            p(dx + hx, -7 + hy, if dx < 0 && skirt { hair } else { skin });
-            p(dx + hx, -9 + hy, hair);
-        }
-        if sink == 0 {
-            p(1, -8, [40, 30, 34]);
-        }
-        match self.role {
-            Role::Soldier => {
-                for dx in -1..=1 {
-                    p(dx + hx, -9 + hy, [46, 74, 56]);
-                }
-                p(2 + hx, -9 + hy, [40, 60, 48]);
-                p(hx, -10 + hy, [46, 74, 56]);
-            }
-            Role::Invader => {
-                for dx in -1..=1 {
-                    p(dx + hx, -9 + hy, [96, 116, 184]);
-                }
-                p(1, -8, [255, 170, 90]);
-            }
-            Role::Rebel => {
-                for dx in -1..=1 {
-                    p(dx, -7, [206, 50, 44]);
-                }
-                p(-2, -6, [206, 50, 44]);
-            }
-            Role::Citizen if h(6) % 3 == 0 => {
-                for dx in -2..=2 {
-                    p(dx + hx, -9 + hy, dark);
-                }
-                for dx in -1..=1 {
-                    p(dx + hx, -10 + hy, dark);
-                }
-            }
-            _ => {}
+            Role::Bot => 17.0,
+            Role::Fiend(_) => 17.5,
+            Role::Hero(1) => 27.0,
+            Role::Hero(_) => 17.5,
+            _ => self.job.height(),
         }
     }
 
+    /// Ease the body towards whatever it's doing.
+    pub fn animate(&mut self, time: f32, aim: Option<(f32, f32)>, dt: f32) {
+        if let Some((_, t, _)) = &mut self.act {
+            *t -= dt;
+            if *t <= 0.0 {
+                self.act = None;
+            }
+        }
+        let t = time + (self.seed % 100) as f32;
+        let p = self.walk * 1.5;
+        let mut k = 13.0;
+        let act = if self.held {
+            Act::Dangle(t)
+        } else if self.thrown > 0.0 && !self.ground {
+            k = 30.0;
+            Act::Tumble(self.vx.signum() * self.face * (t * 9.0) % 6.283)
+        } else if let Some((a, left, len)) = self.act {
+            k = 32.0;
+            let q = 1.0 - left / len.max(0.01);
+            match a {
+                Act::Punch(n, _) => Act::Punch(n, q),
+                Act::Raise(_) => Act::Raise(q),
+                a => a,
+            }
+        } else if self.stun > 0.0 {
+            Act::Landed
+        } else if !self.ground && !self.air && self.vy.abs() > 40.0 {
+            Act::Fall
+        } else if self.air {
+            Act::Fly((self.vx.abs() / 150.0).min(1.0), (self.vy / 200.0).clamp(-0.6, 0.6))
+        } else {
+            let fast = self.vx.abs();
+            match self.mood {
+                Mood::Broken => Act::Broken,
+                Mood::Kneel => Act::Kneel,
+                Mood::Flee => Act::Panic(p),
+                Mood::Arrested if fast < 2.0 => Act::Bound,
+                Mood::Cheer => Act::Cheer(t),
+                _ if fast > 40.0 => Act::Run(p),
+                Mood::Fight if fast < 6.0 => match aim {
+                    Some(u) if self.seed % 3 == 0 && self.role != Role::Bot => Act::Crouch(u),
+                    Some(u) if matches!(self.role, Role::Bot | Role::Hero(_)) => Act::Aim(u),
+                    Some(u) => Act::Both(u),
+                    None => Act::Stand,
+                },
+                _ if fast > 2.0 => Act::Walk(p),
+                Mood::Salute => Act::Salute,
+                Mood::Talk => Act::Talk(t),
+                Mood::Work => Act::Work(t),
+                _ => Act::Stand,
+            }
+        };
+        let mut j = Joints::of(act, t);
+        if let (Mood::Fight, Some(u), true) = (self.mood, aim, self.act.is_none() && !self.air) {
+            // Keep the weapon on them while moving.
+            if matches!(act, Act::Walk(_) | Act::Run(_)) {
+                let s = j.shoulder(0);
+                let l = u.0.hypot(u.1).max(0.1);
+                j.hand[0] = (s.0 + u.0 / l * 5.4, s.1 + u.1 / l * 5.4);
+                j.hand[1] = (s.0 + u.0 / l * 2.2, s.1 + 1.0 + u.1 / l * 2.0);
+            }
+        }
+        if (j.rot - self.j.rot).abs() > 3.5 {
+            self.j.rot = j.rot;
+        }
+        self.j.toward(&j, 1.0 - (-dt * k).exp());
+    }
+
+    /// Titans are drawn in whole cells; everyone else in fine ones.
+    pub fn draw(&self, cv: &mut Canvas, fine: &mut Fine, time: f32) {
+        if self.gone() {
+            return;
+        }
+        let f = if self.face >= 0.0 { 1 } else { -1 };
+        let flash = self.hurt > 0.0 && (!self.role.titan() || (time * 24.0) as i32 % 6 == 0);
+        let sunk = self.rise.max(0.0) / self.role.rise_time() * self.role.size().1 * 1.15;
+        if self.role.titan() {
+            let (cx, ground) = (self.x.floor() as i32, self.y.round() as i32);
+            let fy = ground + sunk as i32;
+            let mut p = |dx: i32, dy: i32, c: [u8; 3]| {
+                if sunk == 0.0 || fy + dy < ground {
+                    cv.put(cx + dx * f, fy + dy, if flash { [255, 255, 255] } else { c });
+                }
+            };
+            return match self.role {
+                Role::Champion(r) => crate::doom::realms::draw_champion(&mut p, r as usize, self.walk, self.fire_t - 1.0, time),
+                _ => crate::doom::realms::draw_colossus(&mut p, self.walk, self.fire_t - 0.7, time),
+            };
+        }
+        let h = self.tall();
+        let s = FINE as f32 * h / 20.0;
+        let face = self.face;
+        let mut b = match self.role {
+            Role::Mech => Brush::new(15.0, 32.0, 2.0, FINE as f32 * 0.9, face),
+            Role::Drone => Brush::new(8.0, 9.0, 4.0, FINE as f32, face),
+            Role::Hero(_) => Brush::new(17.0, 28.0, 8.0, s, face),
+            _ => Brush::new(12.5, 25.0, 6.0, s, face),
+        };
+        match self.role {
+            Role::Mech => crate::figure::mech(&mut b, self.walk, (self.fire_t - 1.6).max(0.0) * 9.0, time),
+            Role::Drone => crate::figure::drone(&mut b, (self.vx * 0.006).clamp(-0.5, 0.5) * face, time),
+            Role::Bot => crate::figure::doombot(&mut b, &self.j, self.seed, time),
+            Role::Hero(i) => crate::doom::heroes::paint(&mut b, &self.j, i as usize, time, self),
+            Role::Fiend(r) => {
+                let q = &crate::doom::realms::REALMS[(r as usize).min(5)];
+                crate::figure::fiend(&mut b, &self.j, q.hide, q.col, r as usize, self.seed, time);
+            }
+            _ => crate::figure::person(&mut b, &self.j, self.job, self.seed, matches!(self.role, Role::Soldier | Role::Rebel | Role::Invader) && self.mood != Mood::Broken, time),
+        }
+        let wash = if flash {
+            Some(([255, 236, 220], 0.3))
+        } else if self.stone > 0.0 {
+            Some(([168, 166, 164], 0.66))
+        } else if self.turned {
+            Some(([90, 255, 150], 0.12 + (time * 5.0).sin().abs() * 0.1))
+        } else {
+            None
+        };
+        let floor = if sunk > 0.0 { self.y } else { 1.0e8 };
+        b.stamp(fine, self.x, self.y + sunk, floor, wash);
+    }
+
     pub fn gib(&self) -> M {
-        if self.role.machine() { M::Metal } else { M::Blood }
+        if self.stone > 0.0 {
+            M::Marble
+        } else if self.role.machine() {
+            M::Metal
+        } else {
+            M::Blood
+        }
     }
 }

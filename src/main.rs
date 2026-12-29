@@ -11,6 +11,7 @@ mod player;
 mod render;
 mod creatures;
 mod doom;
+mod figure;
 mod folk;
 mod rift;
 mod saves;
@@ -596,6 +597,8 @@ fn doom_controls(g: &mut Game, aim: (f32, f32), on_hud: bool) -> Controls {
             kneel: hit(&[K]),
             realms: hit(&[Z]),
             ascend: hit(&[H]),
+            grab: is_mouse_button_pressed(MouseButton::Middle),
+            page: hit(&[Tab]),
             num: digits.iter().position(|k| is_key_pressed(*k)),
         },
     }

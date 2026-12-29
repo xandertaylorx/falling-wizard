@@ -66,10 +66,10 @@ pub struct Falling {
 
 /// A titan's eye beam, fading.
 pub struct Beam {
-    a: P2,
-    b: P2,
-    t: f32,
-    col: Rgb,
+    pub a: P2,
+    pub b: P2,
+    pub t: f32,
+    pub col: Rgb,
 }
 
 /// A blow struck by a titan: where, how hard, how wide, and whether it's an enemy's.
@@ -96,7 +96,7 @@ impl Reign {
 
     /// How much harder he hits for every heart he's taken, and while ascended.
     pub fn might(&self) -> f32 {
-        (1.0 + self.journey.hearts() as f32 * 0.15) * if self.ascend > 0.0 { 2.0 } else { 1.0 }
+        (1.0 + self.journey.hearts() as f32 * 0.15 + if self.van.stole(4) { 0.25 } else { 0.0 }) * if self.ascend > 0.0 { 2.0 } else { 1.0 }
     }
 
     pub fn toggle_ascend(&mut self, g: &mut Game) {
@@ -116,7 +116,7 @@ impl Reign {
         self.sigil(c, 26.0, (1.0, 0.0), GOLD, 1.8);
         self.speak("I AM DOOM. KNEEL, OR BREAK.");
         self.shockwave(g, c, 150.0, 60.0);
-        for f in self.folk.iter_mut().filter(|f| !f.role.machine() && !f.role.hostile()) {
+        for f in self.folk.iter_mut().filter(|f| !f.role.machine() && !f.hostile()) {
             f.mood = Mood::Kneel;
             f.t = 8.0;
         }
@@ -137,7 +137,7 @@ impl Reign {
             n += 1;
             g.fx.burst(b.x, b.y, 4, 30.0, [230, 255, 240]);
         }
-        for f in self.folk.iter_mut().filter(|f| f.role.hostile() && !f.role.heavy()) {
+        for f in self.folk.iter_mut().filter(|f| f.hostile() && !f.role.heavy()) {
             let (dx, dy) = (f.center().0 - c.0, f.center().1 - c.1);
             if dx.hypot(dy) < 34.0 {
                 (f.vx, f.vy, f.thrown) = (dx.signum() * 230.0, -110.0, 1.2);
@@ -178,7 +178,7 @@ impl Reign {
         let mut list: Vec<(f32, u32, P2, f32)> = self
             .folk
             .iter()
-            .filter(|f| (f.role.hostile() || (cruel && f.role.civilian())) && f.rise <= 0.0)
+            .filter(|f| (f.hostile() || (cruel && f.role.civilian())) && f.rise <= 0.0)
             .map(|f| ((f.x - aim.0).hypot(f.center().1 - aim.1), f.seed, f.center(), f.y))
             .filter(|q| q.0 < 130.0)
             .collect();
@@ -259,7 +259,7 @@ impl Reign {
 
         for b in std::mem::take(&mut self.blows) {
             for f in &mut self.folk {
-                if f.role.hostile() == b.foe || (!b.foe && f.role.civilian()) {
+                if f.hostile() == b.foe || (!b.foe && f.role.civilian()) {
                     continue;
                 }
                 let p = f.center();
@@ -303,7 +303,7 @@ impl Reign {
             } else {
                 self.folk
                     .iter_mut()
-                    .filter(|f| f.role.hostile() || (s.cruel && f.role.civilian()))
+                    .filter(|f| f.hostile() || (s.cruel && f.role.civilian()))
                     .map(|f| ((f.center().0 - s.x).hypot(f.center().1 - s.y), f))
                     .filter(|q| q.0 < 230.0)
                     .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -428,9 +428,9 @@ impl Reign {
             for f in &mut self.folk {
                 let p = f.center();
                 let d = (p.0 - x).hypot(p.1 - y).max(1.0);
-                if d < 105.0 && !f.role.guard() {
+                if d < 105.0 && !f.guard() {
                     let s = 1.0 - d / 130.0;
-                    f.hp -= if f.role.hostile() { 260.0 * might * s } else { 20.0 * s };
+                    f.hp -= if f.hostile() { 260.0 * might * s } else { 20.0 * s };
                     f.hurt = 0.12;
                     if !f.role.heavy() {
                         (f.vx, f.vy, f.thrown) = ((p.0 - x) / d * 320.0 * s, -230.0 * s, 1.6);

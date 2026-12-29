@@ -1,13 +1,22 @@
 //! Doom mode: the armoured sovereign of Morvenia, his powers, and the running of his realm.
 
 pub mod arcana;
+pub mod heroes;
+pub mod look;
+pub mod might;
+pub mod minds;
 pub mod realms;
+pub mod towns;
 
 use arcana::{Beam, Blow, Chain, Falling, Pose, Sigil, Soul};
+use heroes::Vanguard;
+use look::Cloak;
+use might::{Hand, Mirror, Pit, Swing};
 use realms::Journey;
 
 use crate::audio::Sfx;
 use crate::cell::Cell;
+use crate::figure::{Brush, Fine, Joints, FINE};
 use crate::folk::{Folk, Mood, Role};
 use crate::game::{Controls, Game};
 use crate::kingdom::{self, BALCONY, EAST, LIFTS, SQUARE, THRONE, TIME_PAD, TRAM, WEST};
@@ -38,7 +47,7 @@ pub struct Power {
     pub accent: Rgb,
 }
 
-pub const POWERS: [Power; 12] = [
+pub const POWERS: [Power; 24] = [
     Power { name: "GAUNTLET BLAST", desc: "RAPID BOLTS, EVERY SIXTH ONE A CANNON", cost: 3.0, delay: 0.11, held: false, icon: [".......", "##...+.", "###.+++", "####+++", "###.+++", "##...+.", "......."], main: [150, 160, 172], accent: GREEN },
     Power { name: "DOOM RAY", desc: "HOLD: A BEAM THAT GROWS UNTIL NOTHING STANDS", cost: 24.0, delay: 0.0, held: true, icon: [".......", "##.....", "###....", "###++++", "###....", "##.....", "......."], main: [150, 160, 172], accent: GREEN },
     Power { name: "SORCERY", desc: "HOLD: LIGHTNING THAT LEAPS BETWEEN ENEMIES", cost: 24.0, delay: 0.0, held: true, icon: ["...+#..", "..+#...", ".+###..", "...+#..", "..+#...", ".+#....", ".+....."], main: [180, 140, 255], accent: [230, 214, 255] },
@@ -51,6 +60,18 @@ pub const POWERS: [Power; 12] = [
     Power { name: "COLOSSUS", desc: "RAISE A FIFTY FOOT DOOMBOT OUT OF THE EARTH", cost: 70.0, delay: 1.5, held: false, icon: ["..###..", "..#+#..", "#######", "#.#+#.#", "#.###.#", "..#.#..", ".##.##."], main: [160, 172, 186], accent: GREEN },
     Power { name: "HELL CHAINS", desc: "BIND EVERYONE NEAR THE CURSOR, LIFT THEM, BREAK THEM", cost: 40.0, delay: 1.9, held: false, icon: ["##.....", "#+#....", ".#+##..", "..##+#.", "...#+##", "....##+", ".....##"], main: [255, 150, 70], accent: [255, 226, 150] },
     Power { name: "INCURSION", desc: "TEAR THE SKY AND DROP A PIECE OF ANOTHER WORLD", cost: 80.0, delay: 2.6, held: false, icon: ["+.+....", ".+###..", "+##+##.", ".#+####", ".####+#", "..##+#.", "...##.."], main: [176, 110, 80], accent: [255, 200, 110] },
+    Power { name: "MIND TRANSFER", desc: "TAKE ANYONE UNDER THE CURSOR. THEY FIGHT FOR YOU", cost: 25.0, delay: 0.8, held: false, icon: ["..###..", ".#####.", "##+#+##", "###+###", "##+#+##", ".#####.", "..#.#.."], main: [176, 150, 210], accent: GREEN },
+    Power { name: "REWIND", desc: "UNDO THE LAST FOUR SECONDS, WOUNDS AND ALL", cost: 35.0, delay: 3.0, held: false, icon: ["..#..#.", ".##.##.", "######+", "######+", "######+", ".##.##.", "..#..#."], main: [230, 186, 90], accent: [255, 240, 190] },
+    Power { name: "POWER SIPHON", desc: "HOLD: DRINK THE LIFE AND POWER OUT OF YOUR ENEMIES", cost: 0.0, delay: 0.0, held: true, icon: ["+.....+", ".+...+.", "..###..", "..#+#..", "..###..", ".+...+.", "+.....+"], main: [130, 190, 90], accent: [200, 255, 120] },
+    Power { name: "COSMIC NOVA", desc: "THE POWER OF A STAR, LET GO ALL AT ONCE", cost: 75.0, delay: 3.0, held: false, icon: ["+..#..+", ".+.#.+.", "..###..", "###+###", "..###..", ".+.#.+.", "+..#..+"], main: [150, 180, 255], accent: [255, 255, 255] },
+    Power { name: "TRANSMUTE", desc: "TURN A CROWD TO MARBLE. ONE KNOCK SHATTERS THEM", cost: 40.0, delay: 1.4, held: false, icon: ["..##...", "..##...", ".####..", "#.##.+.", "..##...", ".#..#..", "#######"], main: [220, 218, 208], accent: GREEN },
+    Power { name: "MIRROR DOOMS", desc: "FOUR COPIES FIGHT WHILE THE REAL ONE GOES UNSEEN", cost: 35.0, delay: 2.0, held: false, icon: ["#..#..+", "##.##.+", "#..#..+", "##.##.+", "#..#..+", "#..#..+", "#..#..+"], main: [70, 170, 100], accent: GREEN },
+    Power { name: "DEMON PACT", desc: "FIVE DEMONS CLIMB OUT OF HELL AND SERVE YOU", cost: 45.0, delay: 1.5, held: false, icon: ["#.....#", "##...##", ".#####.", ".#+#+#.", ".#####.", "..#+#..", "...#..."], main: [200, 70, 44], accent: [255, 210, 90] },
+    Power { name: "BANISH", desc: "OPEN A PIT UNDER THEM. THEY DON'T COME BACK", cost: 50.0, delay: 1.8, held: false, icon: ["...+...", "...+...", ".+.+.+.", "..+++..", ".#####.", "#.....#", ".#####."], main: [170, 80, 240], accent: [236, 190, 255] },
+    Power { name: "SHOCK ARMOUR", desc: "FOURTEEN SECONDS OF LIGHTNING FOR ANYONE CLOSE", cost: 30.0, delay: 1.0, held: false, icon: ["+.###.+", ".#####.", "+##+##+", "..#+#..", "+.#+#.+", "..###..", "+..#..+"], main: [140, 152, 168], accent: [130, 214, 255] },
+    Power { name: "STORM CALL", desc: "NINE SECONDS OF THUNDERBOLTS ON EVERY ENEMY", cost: 50.0, delay: 2.0, held: false, icon: [".###...", "######.", "#######", "..+..+.", ".++.++.", "..+..+.", ".+..+.."], main: [120, 124, 160], accent: [226, 206, 255] },
+    Power { name: "MAGNETIC CRUSH", desc: "DRAG THEM TOGETHER AND CRUSH. RUINS MACHINES", cost: 45.0, delay: 1.9, held: false, icon: ["++...++", "##...##", "##...##", "##...##", "###.###", ".#####.", "..###.."], main: [206, 60, 52], accent: [220, 226, 234] },
+    Power { name: "HAND OF DOOM", desc: "THE HAND OF A GOD COMES DOWN WHERE YOU POINT", cost: 70.0, delay: 2.2, held: false, icon: [".#.#.#.", ".#.#.#.", ".#.#.#+", ".#####+", ".######", ".#####.", "..###.."], main: [80, 210, 126], accent: [236, 255, 242] },
 ];
 
 /// Keys that only mean something in Doom mode.
@@ -66,6 +87,9 @@ pub struct Keys {
     /// Open the choice of realms.
     pub realms: bool,
     pub ascend: bool,
+    /// Punch, with nothing to use nearby.
+    pub grab: bool,
+    pub page: bool,
     /// Number key pressed (0-9, then - and =).
     pub num: Option<usize>,
 }
@@ -125,6 +149,11 @@ enum BoltKind {
     Rocket,
     /// Every sixth gauntlet bolt.
     Heavy,
+    /// A cobblestone, from someone brave.
+    Stone,
+    Boulder,
+    Hex,
+    Spear,
 }
 
 struct Bolt {
@@ -148,6 +177,8 @@ struct Event {
     left: i32,
     total: i32,
     age: f32,
+    /// The town whose oath hangs on it.
+    town: Option<(i32, String)>,
 }
 
 struct Strike {
@@ -209,8 +240,8 @@ pub struct Reign {
     calm: f32,
     income_t: f32,
     crowd_t: f32,
-    cape: [P2; 11],
-    cape_v: [P2; 11],
+    cloak: Cloak,
+    j: Joints,
     pub intro: f32,
     tram: f32,
     rng: Rng,
@@ -235,6 +266,44 @@ pub struct Reign {
     falling: Vec<Falling>,
     beams: Vec<Beam>,
     blows: Vec<Blow>,
+
+    pub van: Vanguard,
+    /// The hero whose name is being announced.
+    intro_card: Option<(usize, f32)>,
+    /// Last words from people who've already gone.
+    shouts: Vec<(f32, f32, &'static str, f32)>,
+    trails: Vec<(f32, f32, f32, f32, usize)>,
+    /// Towns that pay tribute.
+    pub sworn: Vec<i32>,
+    town: Option<i32>,
+    title: Option<(String, &'static str, f32)>,
+    /// Slow motion, for the moments that deserve it.
+    pub slow: f32,
+    swing: Option<Swing>,
+    combo: u32,
+    combo_t: f32,
+    hits: u32,
+    hits_t: f32,
+    grabbed: Option<u32>,
+    grab_t: f32,
+    unseen: f32,
+    mirrors: Vec<Mirror>,
+    pits: Vec<Pit>,
+    hands: Vec<Hand>,
+    nova: f32,
+    magnet: Option<(P2, f32)>,
+    shock_t: f32,
+    shock_tick: f32,
+    storm_t: f32,
+    storm_tick: f32,
+    history: std::collections::VecDeque<(f32, f32, f32)>,
+    hist_t: f32,
+    /// How badly the enemy's nerve is shaken.
+    terror: f32,
+    alarm: f32,
+    alarm_t: f32,
+    /// Seconds for which people still talk about the last fight.
+    recent: f32,
 }
 
 impl Reign {
@@ -281,8 +350,8 @@ impl Reign {
             calm: 99.0,
             income_t: 0.0,
             crowd_t: 0.0,
-            cape: [(0.0, 0.0); 11],
-            cape_v: [(0.0, 0.0); 11],
+            cloak: Cloak::new(),
+            j: Joints::default(),
             intro: 0.0,
             tram: 0.0,
             rng: Rng::new(seed ^ 0xD00D),
@@ -303,6 +372,37 @@ impl Reign {
             falling: Vec::new(),
             beams: Vec::new(),
             blows: Vec::new(),
+            van: Vanguard { next: 75.0, ..Default::default() },
+            intro_card: None,
+            shouts: Vec::new(),
+            trails: Vec::new(),
+            sworn: Vec::new(),
+            town: None,
+            title: None,
+            slow: 0.0,
+            swing: None,
+            combo: 0,
+            combo_t: 0.0,
+            hits: 0,
+            hits_t: 0.0,
+            grabbed: None,
+            grab_t: 0.0,
+            unseen: 0.0,
+            mirrors: Vec::new(),
+            pits: Vec::new(),
+            hands: Vec::new(),
+            nova: 0.0,
+            magnet: None,
+            shock_t: 0.0,
+            shock_tick: 0.0,
+            storm_t: 0.0,
+            storm_tick: 0.0,
+            history: Default::default(),
+            hist_t: 0.0,
+            terror: 0.0,
+            alarm: 0.0,
+            alarm_t: 0.0,
+            recent: 0.0,
         }
     }
 
@@ -331,7 +431,17 @@ impl Reign {
         self.slamming = false;
         self.grip = false;
         self.shield = false;
-        self.cape = [(0.0, 0.0); 11];
+        self.cloak.reset();
+        self.town = None;
+        self.swing = None;
+        self.grabbed = None;
+        self.mirrors.clear();
+        self.pits.clear();
+        self.hands.clear();
+        self.trails.clear();
+        self.history.clear();
+        self.magnet = None;
+        (self.nova, self.unseen, self.storm_t, self.shock_t, self.slow) = (0.0, 0.0, 0.0, 0.0, 0.0);
         self.speech = 0.0;
         self.petition = None;
         self.strikes.clear();
@@ -401,8 +511,15 @@ impl Reign {
             self.journey.menu = false;
             g.sounds.push(Sfx::Click);
         }
+        if keys.page {
+            g.spell = (g.spell + 12) % POWERS.len();
+            g.sounds.push(Sfx::Click);
+        }
         if let Some(n) = keys.num {
-            if self.journey.menu {
+            let verdict = self.kneeling_hero(c).filter(|_| (1..=4).contains(&n) && !self.menu && !self.journey.menu);
+            if let Some(h) = verdict {
+                self.verdict(g, h, n - 1);
+            } else if self.journey.menu {
                 if (1..=6).contains(&n) {
                     self.choose_realm(g, n - 1);
                     return;
@@ -414,11 +531,12 @@ impl Reign {
                     self.decree(g, if n == 0 { 9 } else { n - 1 });
                 }
             } else {
-                g.spell = match n {
-                    0 => 9,
-                    10 | 11 => n,
-                    _ => n - 1,
-                };
+                g.spell = g.spell / 12 * 12
+                    + match n {
+                        0 => 9,
+                        10 | 11 => n,
+                        _ => n - 1,
+                    };
             }
         }
         if keys.kneel {
@@ -436,7 +554,7 @@ impl Reign {
             }
         }
         if self.shield {
-            g.player.mana -= if g.options.creative { 0.0 } else { 30.0 * dt };
+            g.player.mana -= if g.options.creative || self.van.stole(4) { 0.0 } else { 30.0 * dt };
             if g.player.mana <= 0.0 {
                 self.shield = false;
             }
@@ -463,14 +581,14 @@ impl Reign {
         }
 
         // Telekinesis on the right button: matter, creatures and people alike.
-        if ctl.secondary && !self.menu && !self.journey.menu {
+        if ctl.secondary && !self.menu && !self.journey.menu && self.grabbed.is_none() {
             self.aiming = 0.4;
             self.grip = true;
             let person = self.folk.iter().any(|f| f.held);
             for f in &mut self.folk {
                 let (fx, fy) = f.center();
                 let near = (fx - aim.0).powi(2) + (fy - aim.1).powi(2) < 13.0 * 13.0;
-                if (f.held || near) && !f.role.titan() && f.rise <= 0.0 {
+                if (f.held || near) && !f.role.titan() && !matches!(f.role, Role::Hero(_)) && f.rise <= 0.0 && !f.gone() {
                     f.held = true;
                     f.vx = (aim.0 - fx) * 9.0;
                     f.vy = (aim.1 - fy) * 9.0;
@@ -512,11 +630,13 @@ impl Reign {
             self.aiming = 0.5;
             self.fire(g, aim, dt);
         }
-        self.use_things(g, ctl.interact);
+        let busy = self.use_things(g, ctl.interact);
+        self.melee(g, ctl, ctl.interact && !busy, keys.grab);
         self.smash_through(g, ctl);
     }
 
     fn spend(&mut self, g: &mut Game, cost: f32) -> bool {
+        let cost = if self.van.stole(3) { cost * 0.67 } else { cost };
         if g.player.mana >= cost {
             g.player.mana -= cost;
             true
@@ -530,7 +650,7 @@ impl Reign {
     }
 
     fn cruel(&self, aim: P2) -> bool {
-        self.folk.iter().any(|f| !f.role.hostile() && f.hit(aim.0, aim.1, 3.0))
+        self.folk.iter().any(|f| !f.hostile() && f.hit(aim.0, aim.1, 3.0))
     }
 
     fn fire(&mut self, g: &mut Game, aim: P2, dt: f32) {
@@ -546,7 +666,7 @@ impl Reign {
             g.cooldown = 0.25;
             return;
         } else {
-            g.cooldown = p.delay;
+            g.cooldown = p.delay * if self.van.stole(2) { 0.6 } else { 1.0 };
         }
         let tip = g.player.staff_tip(aim.0, aim.1);
         let (dx, dy) = (aim.0 - tip.0, aim.1 - tip.1);
@@ -597,7 +717,7 @@ impl Reign {
                     let along = (fx - tip.0) * u.0 + (fy - tip.1) * u.1;
                     let side = ((fx - tip.0) * -u.1 + (fy - tip.1) * u.0).abs();
                     let (w, h) = f.role.size();
-                    if along > 0.0 && along < len + 3.0 && side < (w + h) * 0.3 + 2.0 + grown * 3.0 && (f.role.hostile() || cruel) {
+                    if along > 0.0 && along < len + 3.0 && side < (w + h) * 0.3 + 2.0 + grown * 3.0 && (f.hostile() || cruel) {
                         f.hp -= 240.0 * might * dt;
                         f.hurt = 0.05;
                         f.vx += u.0 * 300.0 * dt;
@@ -630,7 +750,7 @@ impl Reign {
                             .folk
                             .iter()
                             .enumerate()
-                            .filter(|(i, f)| !hit.contains(i) && (f.role.hostile() || (cruel && hop == 0)))
+                            .filter(|(i, f)| !hit.contains(i) && (f.hostile() || (cruel && hop == 0)))
                             .map(|(i, f)| (i, (f.center().0 - probe.0).hypot(f.center().1 - probe.1)))
                             .filter(|(_, d)| *d < reach)
                             .min_by(|a, b| a.1.total_cmp(&b.1));
@@ -667,13 +787,14 @@ impl Reign {
             }
             4 => {
                 self.strike_pose(Pose::Both, 0.12);
+                let heat = self.might() * if self.van.stole(0) { 2.0 } else { 1.0 };
                 g.spells.beam_tick(Card::Fireball, tip, aim, dt, &mut g.world, &mut g.fx, &mut g.mobs);
                 for f in &mut self.folk {
                     let (fx, fy) = f.center();
                     let along = (fx - tip.0) * u.0 + (fy - tip.1) * u.1;
                     let side = ((fx - tip.0) * -u.1 + (fy - tip.1) * u.0).abs();
-                    if along > 0.0 && along < 110.0 && side < 7.0 && (f.role.hostile() || cruel) {
-                        f.hp -= 110.0 * dt;
+                    if along > 0.0 && along < 110.0 && side < 7.0 && (f.hostile() || cruel) {
+                        f.hp -= 110.0 * heat * dt;
                         f.hurt = 0.04;
                     }
                 }
@@ -731,6 +852,7 @@ impl Reign {
                 }
             }
             11 => self.cast_incursion(g, aim),
+            12..=23 => self.cast_might(g, i, aim, cruel, dt),
             _ => {
                 self.frozen = 5.0;
                 self.strike_pose(Pose::Catch, 1.2);
@@ -745,7 +867,7 @@ impl Reign {
                 self.speak("TIME ITSELF OBEYS.");
             }
         }
-        if !matches!(i, 6 | 7 | 9) {
+        if !matches!(i, 6 | 7 | 9 | 13 | 17 | 18 | 20) {
             self.calm = 0.0;
         }
     }
@@ -784,7 +906,7 @@ impl Reign {
             let (fx, fy) = f.center();
             let (dx, dy) = (fx - x, fy - y);
             let d = dx.hypot(dy).max(1.0);
-            if d > reach || f.role.guard() {
+            if d > reach || f.guard() {
                 continue;
             }
             let k = 1.0 - d / reach * 0.7;
@@ -793,7 +915,7 @@ impl Reign {
                 f.vy = dy / d * 160.0 * k - 130.0 * k;
                 f.thrown = 1.2;
             }
-            f.hp -= if f.role.hostile() { dmg * k } else { 4.0 };
+            f.hp -= if f.hostile() { dmg * k } else { 4.0 };
             f.hurt = 0.1;
         }
         g.mobs.damage_area(x, y, reach, dmg, Dmg::Blast, &mut g.fx);
@@ -844,7 +966,7 @@ impl Reign {
         g.fx.flash = g.fx.flash.max(0.15);
         g.sounds.push(Sfx::Whoosh);
         g.sounds.push(Sfx::Freeze);
-        self.cape = [(0.0, 0.0); 11];
+        self.cloak.reset();
     }
 
     /// At supersonic speed walls are a suggestion.
@@ -874,9 +996,12 @@ impl Reign {
     }
 
     /// The throne, the lifts, the balcony and the laboratory.
-    fn use_things(&mut self, g: &mut Game, pressed: bool) {
+    fn use_things(&mut self, g: &mut Game, pressed: bool) -> bool {
+        if self.oath(g, pressed) {
+            return true;
+        }
         if self.journey.here != 0 {
-            return;
+            return false;
         }
         let feet = (g.player.x + g.player.w * 0.5, g.player.y + g.player.h);
         let near = |x: f32, y: f32, r: f32| (feet.0 - x).abs() < r && (feet.1 - y).abs() < 8.0;
@@ -929,13 +1054,15 @@ impl Reign {
                 g.cam = g.player.center();
                 g.fx.flash = 0.2;
                 g.sounds.push(Sfx::Chime);
-                self.cape = [(0.0, 0.0); 11];
+                self.cloak.reset();
                 self.crowd_t = 0.0;
             }
         }
-        if prompt.is_some() {
+        let any = prompt.is_some();
+        if any {
             g.prompt = prompt;
         }
+        any
     }
 
     fn judge(&mut self, g: &mut Game, pick: usize) {
@@ -976,14 +1103,14 @@ impl Reign {
                         f.mood = Mood::Kneel;
                         f.face = (c.0 - f.x).signum();
                         // Even enemies' knees buckle, briefly.
-                        f.t = if f.role.hostile() { 1.6 } else { 7.0 };
+                        f.t = if f.hostile() { 1.6 } else { 7.0 };
                     }
                 }
                 self.fear = (self.fear + 0.6).min(100.0);
             }
             1 | 2 => {
                 let mut n = 0;
-                for f in self.folk.iter_mut().filter(|f| f.role.guard() && (f.x - c.0).abs() < 260.0) {
+                for f in self.folk.iter_mut().filter(|f| f.guard() && !f.turned && (f.x - c.0).abs() < 260.0) {
                     f.follow = i == 1;
                     f.post = if i == 2 { Some(f.x) } else { None };
                     n += 1;
@@ -992,7 +1119,7 @@ impl Reign {
                 g.toast(format!("{n} GUARDS {}", if i == 1 { "FOLLOW YOU" } else { "STAND FAST" }), PALE);
             }
             3 => {
-                for (k, f) in self.folk.iter_mut().filter(|f| f.role.guard()).enumerate() {
+                for (k, f) in self.folk.iter_mut().filter(|f| f.guard()).enumerate() {
                     f.follow = false;
                     f.post = Some(aim.0 + (k as f32 - 4.0) * 6.0);
                 }
@@ -1088,8 +1215,9 @@ impl Reign {
     }
 
     fn scare(&mut self, (x, y): P2, r: f32) {
+        self.terror += 1.5;
         for f in &mut self.folk {
-            if f.role.civilian() && !matches!(f.mood, Mood::Arrested) && (f.x - x).hypot(f.y - y) < r {
+            if f.role.civilian() && !f.gone() && !matches!(f.mood, Mood::Arrested) && (f.x - x).hypot(f.y - y) < r {
                 if f.mood != Mood::Flee && self.rng.chance(0.3) {
                     f.say = Some((PANIC[self.rng.range(0, PANIC.len() as i32) as usize], 1.5));
                 }
@@ -1138,11 +1266,21 @@ impl Reign {
         self.landing(g);
         self.step_arcana(g, dt);
         self.jets(g);
-        self.move_cape(g, dt);
+        self.step_melee(g, dt);
+        self.step_might(g, dt);
+        self.pose_body(g, dt);
         if !idle {
             self.govern(g, dt);
         }
+        if let Some((_, _, t)) = &mut self.title {
+            *t += dt;
+            if *t > 4.0 {
+                self.title = None;
+            }
+        }
         self.populate(g, dt);
+        self.step_town(g, dt);
+        self.step_heroes(g, dt, idle);
         self.blast_damage();
         self.step_strikes(g, dt);
         if self.frozen <= 0.0 {
@@ -1173,7 +1311,6 @@ impl Reign {
                 g.player.vy = 420.0;
             }
             let c = g.player.center();
-            self.cape_v[10].1 -= 60.0;
             g.fx.spark(c.0, c.1 - 8.0, 0.0, -60.0, 0.3, GREEN);
         } else {
             self.slamming = false;
@@ -1219,47 +1356,6 @@ impl Reign {
         }
     }
 
-    fn move_cape(&mut self, g: &Game, dt: f32) {
-        let p = &g.player;
-        let f = p.facing;
-        let anchor = (p.x + p.w * 0.5 - f * 2.0, p.y + 3.5);
-        if self.cape[0] == (0.0, 0.0) || (self.cape[0].0 - anchor.0).hypot(self.cape[0].1 - anchor.1) > 60.0 {
-            for (k, c) in self.cape.iter_mut().enumerate() {
-                *c = (anchor.0 - f * k as f32 * 0.2, anchor.1 + k as f32 * 1.35);
-            }
-            self.cape_v = [(0.0, 0.0); 11];
-        }
-        let wind = g.weather.wind_now() * 0.8 - p.vx * 0.5;
-        self.cape[0] = anchor;
-        let n = self.cape.len();
-        for k in 1..n {
-            let t = k as f32 / n as f32;
-            let flap = (g.time * 5.0 - k as f32 * 0.75).sin() * (10.0 + wind.abs() * 0.7) * t;
-            let v = &mut self.cape_v[k];
-            v.0 += (wind * 5.0 - f * 26.0 * t + flap * 5.0) * dt;
-            v.1 += (190.0 - p.vy.clamp(-200.0, 400.0) * 1.1 + flap * 4.0) * dt;
-            let damp = (1.0 - 5.0 * dt).max(0.0);
-            (v.0, v.1) = (v.0 * damp, v.1 * damp);
-            let old = self.cape[k];
-            let mut q = (old.0 + v.0 * dt, old.1 + v.1 * dt);
-            let a = self.cape[k - 1];
-            let (dx, dy) = (q.0 - a.0, q.1 - a.1);
-            let d = dx.hypot(dy).max(0.01);
-            q = (a.0 + dx / d * 1.35, a.1 + dy / d * 1.35);
-            // Never sweeps through the floor.
-            let floor = p.y + p.h - 0.5;
-            if p.on_ground && q.1 > floor {
-                q.1 = floor;
-            }
-            if dt > 0.0 {
-                self.cape_v[k] = ((q.0 - old.0) / dt, (q.1 - old.1) / dt);
-                self.cape_v[k].0 = self.cape_v[k].0.clamp(-500.0, 500.0);
-                self.cape_v[k].1 = self.cape_v[k].1.clamp(-500.0, 500.0);
-            }
-            self.cape[k] = q;
-        }
-    }
-
     fn govern(&mut self, g: &mut Game, dt: f32) {
         // Unrest settles towards what your rule deserves.
         let want = (78.0 - self.loyalty * 0.55 - self.fear * 0.4 - if self.martial { 18.0 } else { 0.0 }).clamp(0.0, 100.0);
@@ -1273,7 +1369,7 @@ impl Reign {
         self.income_t += dt;
         if self.income_t > 10.0 {
             self.income_t = 0.0;
-            self.gold += 6.0 + (self.loyalty + self.fear) * 0.09 - self.troops as f32 * 0.25;
+            self.gold += 6.0 + self.sworn.len() as f32 * 8.0 + (self.loyalty + self.fear) * 0.09 - self.troops as f32 * 0.25;
             self.gold = self.gold.max(0.0);
         }
 
@@ -1326,6 +1422,9 @@ impl Reign {
                 g.toast(format!("+{pay} GOLD   LOYALTY +9"), GOLD);
                 g.sounds.push(Sfx::Chime);
                 self.speak("NONE STAND AGAINST DOOM.");
+                if let Some((k, name)) = &e.town {
+                    self.swear(g, *k, name);
+                }
                 for f in self.folk.iter_mut().filter(|f| f.role.civilian()) {
                     f.mood = Mood::Cheer;
                     f.t = 6.0;
@@ -1334,9 +1433,14 @@ impl Reign {
                 let e = self.event.take().unwrap();
                 self.shift([-6, -8, 12, -120, -(self.troops / 5)]);
                 self.next_event = 60.0;
-                g.toast(format!("{}: THE CITY PAID FOR YOUR ABSENCE", e.title), RED);
+                if let Some((k, name)) = &e.town {
+                    self.sworn.retain(|q| q != k);
+                    g.toast(format!("{name} IS LOST TO YOU"), RED);
+                } else {
+                    g.toast(format!("{}: THE CITY PAID FOR YOUR ABSENCE", e.title), RED);
+                }
             }
-        } else if g.options.creatures > 0 {
+        } else if g.options.creatures > 0 && self.van.hunting.is_empty() {
             self.next_event -= dt * if g.options.creatures > 1 { 2.0 } else { 1.0 };
             if self.next_event <= 0.0 {
                 self.start_event(g);
@@ -1351,6 +1455,14 @@ impl Reign {
         let size = 6 + self.wave.min(9) * 2;
         let side = if self.rng.chance(0.5) { WEST as f32 + 40.0 } else { EAST as f32 - 40.0 };
         let roll = self.rng.f32() * 100.0;
+        let raid = if self.rng.chance(0.25) { self.raid_target(g) } else { None };
+        if let Some((x, name)) = raid {
+            let k = g.world.gen.town_at(x as i32).map(|t| t.id + 500);
+            g.toast(format!("BANDITS RAID {name}"), RED);
+            g.sounds.push(Sfx::Thunder);
+            self.event = Some(Event { title: "BANDIT RAID", roles: [Role::Rebel, Role::Rebel], x, left: size, total: size, age: 0.0, town: k.map(|k| (k, name)) });
+            return;
+        }
         let (title, roles, x) = if roll < 20.0 + self.unrest * 0.6 {
             let x = [SQUARE, 500.0, -600.0, -950.0][self.rng.range(0, 4) as usize];
             ("UPRISING", [Role::Rebel, Role::Rebel], x)
@@ -1359,7 +1471,7 @@ impl Reign {
         } else {
             ("AIR RAID", [Role::Drone, Role::Drone], [250.0, 760.0, -240.0][self.rng.range(0, 3) as usize])
         };
-        self.event = Some(Event { title, roles, x, left: size, total: size, age: 0.0 });
+        self.event = Some(Event { title, roles, x, left: size, total: size, age: 0.0, town: None });
         g.toast(format!("{title} AT {}", kingdom::district(x, 0.0)), RED);
         g.sounds.push(Sfx::Thunder);
         g.sounds.push(Sfx::Chime);
@@ -1375,7 +1487,23 @@ impl Reign {
         self.crowd_t += dt;
         let far = 306.0;
         self.folk.retain(|f| (f.x - px).abs() < far && g.world.in_window(f.x as i32, f.y as i32 + 2) && g.world.in_window(f.x as i32, f.y as i32 - 24));
-        if !g.world.in_window(px as i32, 4) || !g.world.in_window(px as i32, -24) {
+        // Enemies appear once you're close enough to see them.
+        if let Some(e) = &self.event {
+            let here = self.folk.iter().filter(|f| f.hostile()).count() as i32;
+            if (e.x - px).abs() < 270.0 && here < e.left.min(9) && self.rng.chance(dt * 3.0) {
+                let boss = e.title == "KARSK INVASION" && e.left <= 2 + self.wave / 3;
+                let role = if boss { Role::Mech } else { e.roles[(self.rng.range(0, 3) / 2) as usize] };
+                let off = self.rng.rangef(-50.0, 50.0);
+                let x = (e.x + off).clamp(px - far + 10.0, px + far - 10.0);
+                let y = if role == Role::Drone { g.world.gen.surface(x as i32) as f32 - 90.0 - self.rng.rangef(0.0, 60.0) } else { g.world.gen.surface(x as i32) as f32 - 1.0 };
+                let mut f = Folk::new(role, x, y, self.rng.next_u32());
+                if role == Role::Rebel {
+                    f.say = Some(("DOWN WITH DOOM!", 2.2));
+                }
+                self.folk.push(f);
+            }
+        }
+        if !g.world.in_window(px as i32, 4) || !g.world.in_window(px as i32, -24) || !(WEST as f32 - 300.0..EAST as f32 + 300.0).contains(&px) {
             return;
         }
         let citizens = self.folk.iter().filter(|f| f.role == Role::Citizen).count();
@@ -1427,7 +1555,7 @@ impl Reign {
             (930.0, -1.0, Role::Soldier),
         ];
         if first || self.rng.chance(dt * 1.5) {
-            let guards = self.folk.iter().filter(|f| f.role.guard()).count() as i32;
+            let guards = self.folk.iter().filter(|f| f.guard()).count() as i32;
             for (n, &(x, y, role)) in POSTS.iter().enumerate() {
                 if (x - px).abs() > far - 8.0 || guards + n as i32 / 4 > self.troops + 12 {
                     continue;
@@ -1449,22 +1577,6 @@ impl Reign {
                 }
             }
         }
-        // Enemies appear once you're close enough to see them.
-        if let Some(e) = &self.event {
-            let here = self.folk.iter().filter(|f| f.role.hostile()).count() as i32;
-            if (e.x - px).abs() < 270.0 && here < e.left.min(9) && self.rng.chance(dt * 3.0) {
-                let boss = e.title == "KARSK INVASION" && e.left <= 2 + self.wave / 3;
-                let role = if boss { Role::Mech } else { e.roles[(self.rng.range(0, 3) / 2) as usize] };
-                let off = self.rng.rangef(-50.0, 50.0);
-                let x = (e.x + off).clamp(px - far + 10.0, px + far - 10.0);
-                let y = if role == Role::Drone { -90.0 - self.rng.rangef(0.0, 60.0) } else { -1.0 };
-                let mut f = Folk::new(role, x, y, self.rng.next_u32());
-                if role == Role::Rebel {
-                    f.say = Some(("DOWN WITH DOOM!", 2.2));
-                }
-                self.folk.push(f);
-            }
-        }
     }
 
     fn blast_damage(&mut self) {
@@ -1476,7 +1588,7 @@ impl Reign {
                 let d = dx.hypot(dy).max(1.0);
                 if d < reach {
                     let k = 1.0 - d / reach * 0.7;
-                    let spare = if f.role.hostile() { 1.0 } else { 0.3 };
+                    let spare = if f.hostile() { 1.0 } else { 0.3 };
                     f.hp -= r as f32 * 6.0 * k * spare;
                     f.hurt = 0.08;
                     if !f.role.heavy() && r >= 4 {
@@ -1522,7 +1634,7 @@ impl Reign {
                 g.fx.hitstop = 0.0;
                 for f in &mut self.folk {
                     if (f.x - s.x).abs() < 14.0 && f.y <= y as f32 + 8.0 {
-                        f.hp -= 60.0 * if f.role.hostile() { might } else { 1.0 };
+                        f.hp -= 60.0 * if f.hostile() { might } else { 1.0 };
                         f.hurt = 0.1;
                     }
                 }
@@ -1532,245 +1644,14 @@ impl Reign {
         self.strikes = strikes;
     }
 
-    fn step_folk(&mut self, g: &mut Game, dt: f32) {
-        let doom = g.player.center();
-        let (px, feet) = (g.player.center().0, g.player.y + g.player.h);
-        let flying = !g.player.on_ground;
-        let mut list = std::mem::take(&mut self.folk);
-        let foes: Vec<(P2, f32)> = list.iter().filter(|f| f.role.hostile()).map(|f| (f.center(), f.role.size().1)).collect();
-        let loyal: Vec<P2> = list.iter().filter(|f| !f.role.hostile() && !f.held).map(|f| f.center()).collect();
-        let mut rank = 0;
-        for f in &mut list {
-            f.hurt = (f.hurt - dt).max(0.0);
-            f.t -= dt;
-            f.fire_t -= dt;
-            if let Some((_, t)) = &mut f.say {
-                *t -= dt;
-                if *t <= 0.0 {
-                    f.say = None;
-                }
-            }
-            let c = f.center();
-            let to_doom = (doom.0 - c.0).hypot(doom.1 - c.1);
-            let mut want = 0.0;
-            let mut fly = None;
-            if f.rise > 0.0 {
-                // Clawing up through the street in a fountain of stone.
-                f.rise -= dt;
-                let big = f.role.titan();
-                for _ in 0..if big { 5 } else { 1 } {
-                    let w = f.role.size().0;
-                    let (ox, vx, vy) = (self.rng.rangef(-w, w), self.rng.rangef(-50.0, 50.0), -self.rng.rangef(20.0, if big { 150.0 } else { 70.0 }));
-                    g.fx.mote(f.x + ox, f.y, vx, vy, 0.6, if self.rng.chance(0.5) { [120, 114, 108] } else { [74, 70, 70] }, 0.0, 190.0, 0.0);
-                }
-                if big {
-                    g.fx.shake = g.fx.shake.max(4.0);
-                    if f.rise <= 0.0 {
-                        self.rings.push((f.x, f.y, 0.0, 110.0));
-                        g.fx.shake = 12.0;
-                        g.sounds.push(Sfx::Slam);
-                        g.sounds.push(Sfx::Boom);
-                    }
-                }
-                continue;
-            }
-
-            match f.role {
-                Role::Champion(_) | Role::Colossus => want = self.titan(g, f, &foes, doom),
-                Role::Citizen | Role::Scientist => {
-                    let pace = 11.0 + (f.seed % 9) as f32;
-                    match f.mood {
-                        Mood::Flee => {
-                            want = f.face * (44.0 + (f.seed % 14) as f32);
-                            if f.t <= 0.0 {
-                                f.mood = Mood::Stroll;
-                            }
-                        }
-                        Mood::Arrested => {
-                            want = -(f.x.signum()) * 26.0;
-                            if f.x.abs() < 8.0 {
-                                f.hp = -999.0; // into the dungeon
-                            }
-                        }
-                        Mood::Kneel | Mood::Cheer => {
-                            f.face = (px - f.x).signum();
-                            if f.mood == Mood::Cheer && f.ground && self.rng.chance(dt * 1.6) {
-                                f.vy = -55.0;
-                            }
-                            if f.t <= 0.0 && (f.mood == Mood::Cheer || to_doom > 74.0) {
-                                f.mood = Mood::Stroll;
-                                f.face = if f.seed & 2 == 0 { 1.0 } else { -1.0 };
-                                f.t = 5.0;
-                            }
-                        }
-                        _ => {
-                            // Doom draws near: down on one knee.
-                            let sees = to_doom < if flying { 90.0 } else { 52.0 };
-                            if self.speech > 0.0 && (f.x - BALCONY.0).abs() < 230.0 {
-                                f.mood = if self.speech < 3.0 || f.seed % 3 == 0 { Mood::Cheer } else { Mood::Kneel };
-                                f.t = 3.0;
-                            } else if sees && f.t <= 0.0 && self.calm > 1.0 {
-                                f.mood = Mood::Kneel;
-                                f.t = 1.5;
-                                if self.rng.chance(0.14) {
-                                    let list = if self.loyalty >= self.fear { &PRAISE } else { &DREAD };
-                                    f.say = Some((list[(f.seed % 6) as usize], 2.2));
-                                }
-                            } else if let Some(x) = f.post {
-                                if (x - f.x).abs() > 3.0 {
-                                    want = (x - f.x).signum() * 24.0;
-                                } else if x == -14.0 && f.role == Role::Citizen {
-                                    f.mood = Mood::Kneel;
-                                    f.t = 30.0;
-                                }
-                            } else {
-                                // Stop now and then to look around.
-                                let cyc = (g.time * 0.13 + (f.seed % 97) as f32).fract();
-                                want = if cyc < 0.25 { 0.0 } else { f.face * pace };
-                                if (f.x < WEST as f32 + 46.0 && f.face < 0.0) || (f.x > EAST as f32 - 46.0 && f.face > 0.0) {
-                                    f.face = -f.face;
-                                }
-                            }
-                        }
-                    }
-                }
-                Role::Soldier | Role::Bot => {
-                    let foe = foes
-                        .iter()
-                        .map(|&(p, h)| (p, h, (p.0 - c.0).hypot(p.1 - c.1)))
-                        .filter(|t| t.2 < 170.0)
-                        .min_by(|a, b| a.2.total_cmp(&b.2));
-                    if f.mood == Mood::Kneel && f.t > 0.0 {
-                        // Holding the pose.
-                    } else if let Some((p, _, d)) = foe {
-                        f.mood = Mood::Fight;
-                        f.face = (p.0 - f.x).signum();
-                        if d > 80.0 {
-                            want = f.face * 40.0;
-                        }
-                        if f.fire_t <= 0.0 && f.thrown <= 0.0 {
-                            let bot = f.role == Role::Bot;
-                            f.fire_t = if bot { 0.32 } else { 0.6 } + self.rng.f32() * 0.3;
-                            self.shoot(c, p, Side::Guard, if bot { BoltKind::Blast } else { BoltKind::Rifle }, 0.05);
-                            if to_doom < 200.0 {
-                                g.sounds.push(Sfx::Laser);
-                            }
-                        }
-                    } else if f.follow {
-                        rank += 1;
-                        let gap = 10.0 + rank as f32 * 7.0;
-                        let tx = px - g.player.facing * gap;
-                        let d = tx - f.x;
-                        f.mood = Mood::Stroll;
-                        if d.abs() > 5.0 {
-                            want = d.signum() * (d.abs() * 2.0).clamp(24.0, 90.0);
-                        } else {
-                            f.face = g.player.facing;
-                        }
-                        if f.role == Role::Bot && (flying || (feet - f.y).abs() > 20.0) {
-                            want = (d * 2.0).clamp(-220.0, 220.0);
-                            fly = Some(feet - 4.0 - (rank % 3) as f32 * 8.0);
-                        }
-                    } else {
-                        let post = f.post.unwrap_or(f.x);
-                        if (post - f.x).abs() > 4.0 {
-                            want = (post - f.x).signum() * 34.0;
-                            f.mood = Mood::Stroll;
-                        } else if to_doom < 60.0 {
-                            f.mood = Mood::Salute;
-                            f.face = (px - f.x).signum();
-                        } else {
-                            f.mood = Mood::Stroll;
-                        }
-                    }
-                }
-                _ => {
-                    // Everyone else is here to kill him.
-                    if f.mood == Mood::Kneel {
-                        if f.t <= 0.0 {
-                            f.mood = Mood::Fight;
-                        }
-                    } else {
-                        let near = loyal.iter().map(|p| (*p, (p.0 - c.0).hypot(p.1 - c.1))).min_by(|a, b| a.1.total_cmp(&b.1));
-                        let mark = if to_doom < 150.0 || near.is_none() { Some((doom, to_doom)) } else { near };
-                        let (range, gap) = match f.role {
-                            Role::Mech => (190.0, 60.0),
-                            Role::Drone => (150.0, 30.0),
-                            _ => (130.0, 44.0),
-                        };
-                        let speed = match f.role {
-                            Role::Mech => 15.0,
-                            Role::Drone => 70.0,
-                            _ => 27.0 + (f.seed % 12) as f32,
-                        };
-                        if let Some((p, d)) = mark {
-                            let dir = (p.0 - f.x).signum();
-                            f.face = dir;
-                            if f.role == Role::Drone {
-                                let sway = (g.time * 0.9 + f.seed as f32).sin() * 46.0;
-                                want = ((p.0 + sway - f.x) * 2.0).clamp(-speed, speed);
-                                fly = Some(p.1 - 44.0 - (f.seed % 26) as f32);
-                            } else if (p.0 - f.x).abs() > gap {
-                                want = dir * speed;
-                            }
-                            if d < range && f.fire_t <= 0.0 && f.thrown <= 0.0 {
-                                match f.role {
-                                    Role::Mech => {
-                                        f.fire_t = 1.9;
-                                        for _ in 0..3 {
-                                            self.shoot((c.0 + dir * 9.0, c.1 - 1.0), p, Side::Foe, BoltKind::Rocket, 0.16);
-                                        }
-                                        g.sounds.push(Sfx::Fireball);
-                                    }
-                                    Role::Rebel if self.rng.chance(0.25) => {
-                                        f.fire_t = 1.8;
-                                        self.shoot(c, (p.0, p.1 - d * 0.3), Side::Foe, BoltKind::Rocket, 0.1);
-                                    }
-                                    _ => {
-                                        f.fire_t = 0.7 + self.rng.f32() * 0.7;
-                                        self.shoot(c, p, Side::Foe, BoltKind::Rifle, 0.08);
-                                    }
-                                }
-                            }
-                        } else {
-                            want = -f.x.signum() * speed;
-                        }
-                    }
-                }
-            }
-            if f.held {
-                want = 0.0;
-            }
-            let falling = f.thrown > 0.0;
-            let impact = f.motion(&g.world, want, if falling { None } else { fly }, dt);
-            if falling && impact > 130.0 {
-                let own = f.role == Role::Bot && f.follow;
-                if !own {
-                    f.hp -= (impact - 110.0) * 0.32;
-                    f.hurt = 0.1;
-                } else {
-                    f.thrown = 0.0;
-                }
-                g.fx.burst(f.x, f.y, 10, 60.0, [170, 160, 150]);
-                g.fx.shake = g.fx.shake.max(3.0);
-                g.sounds.push(if own { Sfx::Slam } else { Sfx::Hit });
-                self.rings.push((f.x, f.y, 0.0, 18.0));
-            }
-            // Standing in fire, acid or lava.
-            match g.world.mat(f.x as i32, f.y as i32 - 2) {
-                M::Fire if f.role != Role::Bot => f.hp -= 24.0 * dt,
-                M::Lava | M::Acid => f.hp -= 80.0 * dt,
-                _ => {}
-            }
-        }
-        self.folk.append(&mut list);
-    }
-
     fn shoot(&mut self, from: P2, to: P2, side: Side, kind: BoltKind, spread: f32) {
         let a = (to.1 - from.1).atan2(to.0 - from.0) + self.rng.rangef(-spread, spread);
         let sp = match kind {
             BoltKind::Rocket => 150.0,
             BoltKind::Rifle => 260.0,
+            BoltKind::Boulder => 210.0,
+            BoltKind::Hex => 130.0,
+            BoltKind::Spear => 370.0,
             _ => 330.0,
         };
         self.bolts.push(Bolt { x: from.0 + a.cos() * 6.0, y: from.1 + a.sin() * 6.0, vx: a.cos() * sp, vy: a.sin() * sp, life: 1.6, side, kind, cruel: false, hang: 0.0 });
@@ -1791,7 +1672,7 @@ impl Reign {
                     let goal = self
                         .folk
                         .iter()
-                        .filter(|f| f.role.hostile())
+                        .filter(|f| f.hostile())
                         .map(|f| f.center())
                         .min_by(|p, q| (p.0 - b.x).hypot(p.1 - b.y).total_cmp(&(q.0 - b.x).hypot(q.1 - b.y)))
                         .unwrap_or((b.x - b.vx, b.y - b.vy));
@@ -1809,7 +1690,7 @@ impl Reign {
                 let goal = self
                     .folk
                     .iter()
-                    .filter(|f| f.role.hostile() || (b.cruel && f.hit(g.aim.0, g.aim.1, 6.0)))
+                    .filter(|f| f.hostile() || (b.cruel && f.hit(g.aim.0, g.aim.1, 6.0)))
                     .map(|f| f.center())
                     .map(|p| (p, (p.0 - b.x).hypot(p.1 - b.y)))
                     .filter(|p| p.1 < 190.0)
@@ -1824,6 +1705,10 @@ impl Reign {
                 b.vy += (dy / d * 270.0 - b.vy) * k;
                 g.fx.mote(b.x, b.y, 0.0, 0.0, 0.35, [150, 150, 150], 0.1, -12.0, 0.0);
                 g.fx.spark(b.x, b.y, -b.vx * 0.2, -b.vy * 0.2, 0.12, [255, 180, 90]);
+            } else if matches!(b.kind, BoltKind::Stone | BoltKind::Boulder) {
+                b.vy += 150.0 * dt;
+            } else if b.kind == BoltKind::Hex {
+                g.fx.mote(b.x, b.y, 0.0, 0.0, 0.3, [220, 110, 255], 1.2, 0.0, 0.0);
             } else if b.kind == BoltKind::Rocket {
                 b.vy += 40.0 * dt;
                 g.fx.mote(b.x, b.y, 0.0, 0.0, 0.3, [130, 126, 126], 0.1, -12.0, 0.0);
@@ -1848,16 +1733,24 @@ impl Reign {
                             g.sounds.push(Sfx::Tick);
                         }
                     } else if (b.x - c.0).abs() < 4.0 && (b.y - c.1).abs() < 9.0 {
-                        g.player.hurt(if b.kind == BoltKind::Rocket { 22.0 } else { 7.0 });
+                        g.player.hurt(match b.kind {
+                            BoltKind::Rocket => 22.0,
+                            BoltKind::Stone => 0.5,
+                            BoltKind::Boulder => 34.0,
+                            BoltKind::Hex => 13.0,
+                            BoltKind::Spear => 24.0,
+                            _ => 7.0,
+                        });
                         self.burst(g, b);
                         return false;
                     }
                 }
                 let hit = self.folk.iter_mut().find(|f| {
                     let fair = match b.side {
-                        Side::Foe => !f.role.hostile(),
-                        Side::Guard => f.role.hostile(),
-                        Side::Doom => f.role.hostile() || b.cruel,
+                        Side::Foe => !f.hostile(),
+                        // Nobody shoots what's in his hand.
+                        Side::Guard => f.hostile() && !f.held,
+                        Side::Doom => f.hostile() || b.cruel,
                     };
                     fair && f.rise <= 0.0 && f.hit(b.x, b.y, 1.0)
                 });
@@ -1868,8 +1761,19 @@ impl Reign {
                         BoltKind::Missile => 44.0,
                         BoltKind::Rocket => 26.0,
                         BoltKind::Heavy => 85.0,
-                    } * if b.side == Side::Doom { might } else { 1.0 };
-                    f.hurt = 0.08;
+                        BoltKind::Stone => 1.0,
+                        BoltKind::Boulder => 40.0,
+                        BoltKind::Hex => 18.0,
+                        BoltKind::Spear => 38.0,
+                    } * match b.side {
+                        Side::Doom => might,
+                        // Rifles only annoy a hero. Doom has to do this himself.
+                        Side::Guard if matches!(f.role, Role::Hero(_)) => 0.2,
+                        _ => 1.0,
+                    };
+                    if b.side == Side::Doom || !matches!(f.role, Role::Hero(_)) {
+                        f.hurt = 0.08;
+                    }
                     if !f.role.heavy() {
                         f.vx += b.vx * 0.2;
                     }
@@ -1900,6 +1804,15 @@ impl Reign {
         match b.kind {
             BoltKind::Missile => g.fx.explode(&mut g.world, b.x, b.y, 6, 0.3),
             BoltKind::Rocket => g.fx.explode(&mut g.world, b.x, b.y, 5, 0.4),
+            BoltKind::Boulder => {
+                g.fx.explode(&mut g.world, b.x, b.y, 7, 0.0);
+                for _ in 0..14 {
+                    let (vx, vy) = (self.rng.rangef(-90.0, 90.0), -self.rng.rangef(30.0, 130.0));
+                    g.fx.debris(b.x, b.y - 1.0, vx, vy, M::Rubble, 110);
+                }
+            }
+            BoltKind::Hex => g.fx.burst(b.x, b.y, 14, 90.0, [220, 110, 255]),
+            BoltKind::Spear => g.fx.burst(b.x, b.y, 24, 150.0, [255, 230, 150]),
             BoltKind::Heavy => {
                 g.fx.dissolve(&mut g.world, b.x, b.y, 5, 0.7);
                 g.fx.burst(b.x, b.y, 34, 170.0, col);
@@ -1921,9 +1834,12 @@ impl Reign {
     /// Clear away the dead and count the cost.
     fn bury(&mut self, g: &mut Game) {
         let mut list = std::mem::take(&mut self.folk);
-        list.retain(|f| {
+        list.retain_mut(|f| {
             if f.hp > 0.0 {
                 return true;
+            }
+            if self.grabbed == Some(f.seed) {
+                self.grabbed = None;
             }
             if f.mood == Mood::Arrested && f.hp < -900.0 {
                 return false;
@@ -1940,20 +1856,21 @@ impl Reign {
                 g.fx.explode(&mut g.world, x, y, if f.role.heavy() { 12 } else { 3 }, 0.3);
             }
             g.sounds.push(Sfx::Hit);
-            if f.role.hostile() {
+            if f.hostile() {
                 self.kills += 1;
-                match f.role {
-                    Role::Champion(_) => self.champion_fell(g, x, y),
-                    Role::Fiend(_) => self.journey.left -= 1,
-                    _ => {
-                        if let Some(e) = &mut self.event {
-                            e.left -= 1;
-                        }
-                    }
+                self.terror += if f.role.heavy() { 30.0 } else { 10.0 };
+                self.count_down(f);
+                if let Role::Champion(_) = f.role {
+                    self.slow = 1.4;
+                    self.champion_fell(g, x, y);
+                } else if f.role.heavy() {
+                    self.slow = self.slow.max(0.6);
                 }
+            } else if f.turned || f.mood == Mood::Broken {
+                // Nobody he'd have to answer for.
             } else if f.role == Role::Colossus {
                 // The foundry can build another.
-            } else if f.role.guard() {
+            } else if f.guard() {
                 if !f.follow || f.role == Role::Soldier {
                     self.troops = (self.troops - 1).max(0);
                 }
@@ -1974,17 +1891,18 @@ impl Reign {
         self.aiming > 0.0
     }
 
-    pub fn draw(&self, cv: &mut Canvas, p: &Player, aim: P2, time: f32, night: f32) {
+    pub fn draw(&self, cv: &mut Canvas, fine: &mut Fine, p: &Player, time: f32, night: f32) {
         if self.journey.here == 0 {
             self.scenery(cv, time, night);
         }
         self.draw_journey(cv, time);
         self.draw_under(cv, time);
+        self.draw_might(cv, fine, p, time);
         for f in self.folk.iter().filter(|f| f.role.titan()) {
-            f.draw(cv, time);
+            f.draw(cv, fine, time);
         }
         for f in self.folk.iter().filter(|f| !f.role.titan()) {
-            f.draw(cv, time);
+            f.draw(cv, fine, time);
         }
         for r in &self.rings {
             let a = 1.0 - r.2 / r.3;
@@ -1998,16 +1916,21 @@ impl Reign {
             }
         }
         for &(x, y, f, life) in &self.ghosts {
-            for dy in 0..18 {
-                for dx in -4..=3 {
-                    if (dx + dy) % 2 == 0 {
-                        cv.blend((x + 2.5 + dx as f32 * f) as i32, y as i32 - 2 + dy, GREEN, life);
-                    }
+            // An after-image, breaking up.
+            let mut b = Brush::new(12.0, 25.0, 4.0, FINE as f32, f);
+            look::doom(&mut b, &self.j, None, &look::Style { holy: false, rune: 1.0, time });
+            let n = b.w;
+            for (k, q) in b.px.iter_mut().enumerate() {
+                if (k as i32 % n + k as i32 / n) % 2 == 0 || (k * 7 % 10) as f32 > life * 20.0 {
+                    q[3] = 0;
+                } else if q[3] > 0 {
+                    *q = [GREEN[0], GREEN[1], GREEN[2], crate::figure::GLOW];
                 }
             }
+            b.stamp(fine, x + 2.5, y + 16.0, 1.0e8, None);
         }
         if !p.dead() {
-            self.draw_doom(cv, p, aim, time);
+            self.draw_doom(fine, p, time);
         }
         self.draw_over(cv, time);
         if self.shield {
@@ -2060,6 +1983,10 @@ impl Reign {
             let (len, core, halo) = match (b.kind, b.side) {
                 (BoltKind::Missile, _) => (4, [235, 235, 240], [255, 130, 70]),
                 (BoltKind::Rocket, _) => (3, [90, 90, 96], [255, 140, 60]),
+                (BoltKind::Stone, _) => (1, [150, 146, 140], [110, 106, 100]),
+                (BoltKind::Boulder, _) => (5, [190, 140, 96], [140, 96, 62]),
+                (BoltKind::Hex, _) => (4, [255, 226, 255], [220, 110, 255]),
+                (BoltKind::Spear, _) => (13, [255, 252, 230], [255, 214, 110]),
                 (_, Side::Foe) => (5, [255, 236, 200], [255, 90, 60]),
                 (BoltKind::Heavy, _) => (12, [255, 255, 255], [130, 255, 180]),
                 (BoltKind::Blast, _) => (7, [240, 255, 244], GREEN),
@@ -2068,7 +1995,7 @@ impl Reign {
             for k in 0..len {
                 let (x, y) = ((b.x - u.0 * k as f32) as i32, (b.y - u.1 * k as f32) as i32);
                 cv.put(x, y, if k < 2 { core } else { halo });
-                if b.kind == BoltKind::Heavy && k < 7 {
+                if matches!(b.kind, BoltKind::Heavy | BoltKind::Boulder) && k < 7 {
                     for q in [-2, -1, 1, 2] {
                         cv.blend(x, y + q, halo, if q.abs() == 1 { 0.9 } else { 0.5 });
                         cv.blend(x + q, y, halo, 0.5);
@@ -2150,248 +2077,10 @@ impl Reign {
         }
     }
 
-    #[allow(non_snake_case)]
-    fn draw_doom(&self, cv: &mut Canvas, p: &Player, aim: P2, time: f32) {
-        // Ascended, the green burns away to white.
-        let holy = self.ascend > 0.0 && (self.ascend > 2.0 || (time * 12.0) as i32 % 2 == 0);
-        let (G, GL, GD): (Rgb, Rgb, Rgb) = if holy { ([204, 200, 186], [246, 242, 226], [138, 130, 116]) } else { ([28, 92, 46], [48, 132, 66], [11, 44, 25]) };
-        let (S, SL, SD): (Rgb, Rgb, Rgb) = if holy { ([186, 150, 78], [246, 214, 130], [110, 82, 44]) } else { ([104, 112, 124], [158, 168, 178], [54, 60, 72]) };
-        let posing = self.pose_t > 0.0;
-        let pose = if posing { self.pose } else if self.aiming > 0.0 { Pose::Aim } else { Pose::None };
-        let k_pose = 1.0 - self.pose_t / self.pose_len.max(0.01);
-        let folded = pose == Pose::None && self.still > 3.5 && !self.sitting;
-        // Down on one knee where he landed.
-        let drop = if self.land_t > 0.0 && p.on_ground { ((self.land_t * 9.0).min(4.0)) as i32 } else { 0 };
-        const K: Rgb = [24, 28, 32];
-        const O: Rgb = [206, 154, 58];
-        const B: Rgb = [92, 60, 38];
-        let f = if p.facing >= 0.0 { 1 } else { -1 };
-        let hurt = p.hurt_flash > 0.0;
-        let cx = (p.x + p.w * 0.5).floor() as i32;
-        let walking = p.on_ground && p.vx.abs() > 4.0;
-        let stride = if walking { (p.walk_t * 0.75).sin() } else { 0.0 };
-        let bob = if walking && stride.abs() < 0.4 { 1 } else { 0 };
-        let lift = if posing && matches!(self.pose, Pose::Raise | Pose::Tear | Pose::Sky) && p.on_ground { -((k_pose * 6.0).min(1.0) * 3.0 + (time * 4.0).sin()) as i32 } else if p.broom { ((time * 3.0).sin() * 0.8) as i32 } else { 0 };
-        let fy = (p.y + p.h).round() as i32 + lift;
-        let sit = self.sitting;
-        // The body leans into flight.
-        let lean = if p.broom { (p.vx / 420.0 * 5.0).clamp(-5.0, 5.0) } else { 0.0 };
-
-        // Cape: a strip along the simulated spine, widening to the hem.
-        let n = self.cape.len();
-        if !sit {
-            for k in 0..n - 1 {
-                let (a, b) = (self.cape[k], self.cape[k + 1]);
-                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                let d = dx.hypot(dy).max(0.01);
-                let (nx, ny) = (-dy / d, dx / d);
-                let w = 2.4 + k as f32 * 0.32;
-                for q in 0..3 {
-                    let t = q as f32 / 3.0;
-                    let (x, y) = (a.0 + dx * t, a.1 + dy * t + lift as f32);
-                    let mut s = -w;
-                    while s <= w {
-                        let fold = ((s * 1.5 + k as f32 * 0.35).sin() * 0.5 + 0.5) * 0.8 + 0.2 * (1.0 - k as f32 / n as f32);
-                        let c = if fold > 0.72 { GL } else if fold > 0.34 { G } else { GD };
-                        let c = if k + 2 >= n && q == 2 { GD } else { c };
-                        cv.put((x + nx * s + lean * 0.4) as i32, (y + ny * s) as i32, c);
-                        s += 0.6;
-                    }
-                }
-            }
-        }
-
-        let mut put = |dx: i32, dy: i32, c: Rgb| {
-            let slope = if lean == 0.0 { 0 } else { (lean * (-dy) as f32 / 18.0).round() as i32 };
-            cv.put(cx + dx * f + slope, fy + (dy + if dy < -5 { bob } else { 0 } + drop).min(if dy < 0 { -1 } else { 9 }), if hurt { [255, 120, 100] } else { c });
-        };
-
-        // Legs: plated greaves and heavy boots.
-        if sit {
-            for dy in -5..=-3 {
-                for dx in 0..=4 {
-                    put(dx, dy, if dy == -5 { SL } else { S });
-                }
-            }
-            for dy in -3..0 {
-                put(4, dy + 3, S);
-                put(5, dy + 3, SL);
-                put(3, dy + 3, SD);
-            }
-        } else {
-            let air = !p.on_ground;
-            let swing = (stride * 2.4).round() as i32;
-            for (side, dir) in [(-2, -1), (1, 1)] {
-                let back = side < 0;
-                for dy in -5..0 {
-                    let t = (dy + 5) as f32 / 4.0;
-                    let mut off = (swing * dir) as f32 * t;
-                    if air {
-                        off = if back { -1.5 * t } else { -0.5 * t };
-                    }
-                    let x = side + off.round() as i32;
-                    let up = if walking && dir * swing > 1 && dy == -1 { -1 } else { 0 };
-                    put(x, dy + up, if back { SD } else { S });
-                    put(x + 1, dy + up, if back { S } else { SL });
-                    if dy == -3 {
-                        put(x + 1, dy, if back { S } else { [190, 198, 206] });
-                    }
-                    if dy == -1 {
-                        put(x + 2, dy + up, if back { SD } else { S });
-                    }
-                }
-            }
-        }
-        // Back arm, fist closed.
-        if matches!(pose, Pose::None) && !folded && drop == 0 || self.grip {
-            for (dx, dy, c) in [(-4, -10, SD), (-4, -9, SD), (-5, -8, S), (-5, -7, SD), (-4, -6, S)] {
-                put(dx, dy, c);
-            }
-        }
-        // Tunic over the breastplate, its skirt split at the thigh.
-        for dy in -12..=-6 {
-            let half = match dy {
-                -12 => 4,
-                -8 | -7 => 3,
-                _ => 3,
-            };
-            for dx in -half..=half {
-                let c = if dx <= -2 { GD } else if dx == 2 || (dx + dy) % 5 == 0 { GL } else { G };
-                put(dx, dy, c);
-            }
-        }
-        for dx in [-3, -2, 0, 2, 3] {
-            put(dx, -5, if dx < 0 { GD } else { G });
-        }
-        // The great belt.
-        for dx in -3..=3 {
-            put(dx, -8, B);
-            put(dx, -7, if dx % 2 == 0 { [66, 42, 28] } else { B });
-        }
-        for (dx, dy, c) in [(0, -8, O), (1, -8, [255, 226, 140]), (0, -7, O), (1, -7, O), (2, -8, O), (2, -7, [190, 140, 54])] {
-            put(dx, dy, c);
-        }
-        // Pauldrons.
-        for (dx, dy, c) in [(-5, -12, S), (-4, -12, SL), (-5, -11, SD), (-4, -11, S), (4, -12, SL), (5, -12, SL), (4, -11, S), (5, -11, SL), (5, -10, S), (4, -10, SD)] {
-            put(dx, dy, c);
-        }
-        // Hood.
-        let nod = 0;
-        for (row, (l, r)) in [(-1, 2), (-2, 3), (-3, 4), (-4, 4), (-4, 4), (-4, 4), (-4, 3)].iter().enumerate() {
-            let dy = -19 + row as i32 + nod;
-            for dx in *l..=*r {
-                let c = if dx <= l + 1 { GD } else if row == 0 || dx == *r { GL } else { G };
-                put(dx, dy, c);
-            }
-        }
-        // The mask: riveted steel, slit eyes, a grille for a mouth.
-        let eye = if (time * 0.37).fract() < 0.02 { SD } else if holy { [255, 250, 200] } else { [96, 255, 140] };
-        for (dy, row) in [
-            (-17, [GD, SD, SD, SD, SD]),
-            (-16, [SD, S, SL, SL, SL]),
-            (-15, [SD, eye, K, eye, S]),
-            (-14, [SD, S, SL, K, SL]),
-            (-13, [SD, K, S, K, S]),
-        ] {
-            for (i, c) in row.iter().enumerate() {
-                put(i as i32 - 1, dy, *c);
-            }
-        }
-        for dx in 0..=2 {
-            put(dx, -12, S);
-        }
-        // Gold clasps hold the cloak.
-        put(-3, -12, O);
-        put(3, -12, O);
-        put(3, -11, [190, 140, 54]);
-
-        // Arms: at his side, folded, or doing something terrible.
-        if folded {
-            for dx in -4..=5 {
-                put(dx, -10, if dx % 3 == 0 { SD } else { SL });
-                put(dx, -9, if !(-2..=3).contains(&dx) { SL } else { S });
-            }
-            return;
-        }
-        if pose == Pose::None && drop == 0 && !sit {
-            let sway = (-stride * 1.4).round() as i32;
-            for (dx, dy, c) in [(4, -9, G), (5, -9, S), (4 + sway, -8, S), (5 + sway, -8, SL), (4 + sway, -7, SD), (5 + sway, -7, S), (4 + sway, -6, SL), (5 + sway, -6, SL)] {
-                put(dx, dy, c);
-            }
-            return;
-        }
-        let ff = f as f32;
-        let shoulder = |back: bool| (cx as f32 + ff * if back { -2.0 } else { 3.0 }, fy as f32 - 11.0 + drop as f32);
-        let toward = |h: P2, t: P2| {
-            let (dx, dy) = (t.0 - h.0, t.1 - h.1);
-            let d = dx.hypot(dy).max(0.01);
-            (dx / d, dy / d)
-        };
-        let norm = |x: f32, y: f32| toward((0.0, 0.0), (x, y));
-        let charge = if holy { GOLD } else { GREEN };
-        let mut arm = |back: bool, u: P2, len: i32, glow: bool| {
-            let (hx, hy) = shoulder(back);
-            for k in 0..len {
-                let (x, y) = ((hx + u.0 * k as f32).round() as i32, (hy + u.1 * k as f32).round() as i32);
-                let c = if k < 2 { G } else if k == 4 || back { SD } else { S };
-                cv.put(x, y, if k >= len - 2 { SL } else { c });
-                cv.put(x, y + 1, if k < 2 { GD } else { SD });
-            }
-            if glow {
-                let (x, y) = ((hx + u.0 * len as f32).round() as i32, (hy + u.1 * len as f32).round() as i32);
-                cv.put(x, y, [230, 255, 240]);
-                for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    cv.blend(x + a, y + b, charge, 0.8);
-                }
-                for (a, b) in [(1, 1), (-1, 1), (1, -1), (-1, -1), (2, 0), (-2, 0), (0, 2), (0, -2)] {
-                    cv.blend(x + a, y + b, charge, 0.35);
-                }
-            }
-        };
-        match pose {
-            _ if drop > 0 => {
-                // One fist in the ground.
-                arm(true, norm(-ff * 0.9, -0.5), 7, false);
-                arm(false, norm(ff * 0.35, 1.0), 6, true);
-            }
-            _ if sit => arm(false, norm(ff * 9.0, 6.0), 8, false),
-            Pose::Aim => arm(false, toward(shoulder(false), aim), 8, true),
-            Pose::Both => {
-                arm(true, toward(shoulder(true), aim), 11, false);
-                arm(false, toward(shoulder(false), aim), 8, true);
-            }
-            Pose::Sky => {
-                arm(true, norm(-ff * 0.7, 0.9), 7, false);
-                arm(false, norm(ff * 0.25, -1.0), 10, true);
-            }
-            Pose::Raise => {
-                let y = 0.7 - (k_pose * 2.0).min(1.0) * 1.1;
-                arm(true, norm(-ff, y), 9, true);
-                arm(false, norm(ff, y), 9, true);
-            }
-            Pose::Catch => {
-                let h = shoulder(false);
-                arm(false, norm(ff, -0.18), 8, false);
-                for q in 0..3 {
-                    let x = (h.0 + ff * (8 + q) as f32) as i32;
-                    cv.put(x, h.1 as i32 - 2 - q / 2, [226, 234, 240]);
-                    cv.put(x, h.1 as i32 - (q + 1) / 2, [226, 234, 240]);
-                }
-            }
-            Pose::Tear => {
-                // Hands meet at the seam, strain, then haul it open.
-                let k = ((k_pose - 0.4) / 0.35).clamp(0.0, 1.0);
-                let strain = if k_pose < 0.42 { (time * 55.0).sin() * 0.12 } else { 0.0 };
-                arm(true, norm(ff * (1.0 - k * 1.9), 0.05 + k * 0.35 + strain), 10, true);
-                arm(false, norm(ff, -0.05 - k * 0.85 + strain), 10, true);
-            }
-            Pose::None => {}
-        }
-    }
-
     pub fn lights(&self, p: &Player, add: &mut impl FnMut(f32, f32, [f32; 3])) {
         self.journey_lights(add);
         self.arcana_lights(p, add);
+        self.might_lights(p, add);
         let c = p.center();
         if !p.dead() {
             add(c.0 + p.facing * 2.0, p.y + 1.0, [0.1, 0.4, 0.2]);
@@ -2460,37 +2149,25 @@ fn line(cv: &mut Canvas, a: P2, b: P2, col: Rgb, alpha: f32) {
 
 /// The sovereign himself, large, for the Create World screen.
 pub fn portrait(cx: f32, cy: f32, r: f32, time: f32) {
-    use macroquad::prelude::{draw_rectangle, Color};
-    const ART: [&str; 25] = [
-        "........ddgggggd........", "......ddggGGGGGggd......", ".....dggGGLLLLGGGgd.....", "....dggGLLGGGGLLGGgd....", "....dgGLGkkkkkkGLGgd....",
-        "...dggGkksssssskkGggd...", "...dgGkssllllllsskGgd...", "...dgGkslllLLlllskGgd...", "...dgGksllllllllskGgd...", "...dgGkskkkssKKKskGgd...",
-        "...dgGkskeeksKeeKkGgd...", "...dgGkskkkslKKKskGgd...", "...dgGkslllskslllkGgd...", "...dgGksrllkkllrskGgd...", "...dgGkssllllllsskGgd...",
-        "...dgGkskkkkkkkkskGgd...", "...dgGkslklklklkskGgd...", "...dggGksskkkksskGggd...", "..dgggGGkssllsskGGgggd..", ".dggoogGGkkssdkGGgoogd..",
-        "dggooOoGGGGkkGGGGoOoogd.", "SssoOOogggGGGGggoOOosSs.", "SlLsoogggGgGGgGggoosLlSs", "SlLLsgGggGggggGggGsLLlSs", "SssllsgGgGgGGgGgGslllsSs",
-    ];
-    let s = (r * 2.3 / 25.0).floor().max(2.0);
-    let (x0, y0) = (cx - s * 12.0, cy - s * 12.5);
-    for (j, row) in ART.iter().enumerate() {
-        for (i, ch) in row.bytes().enumerate() {
-            let c: Rgb = match ch {
-                b'd' => [14, 54, 30],
-                b'g' => [26, 88, 46],
-                b'G' => [44, 128, 66],
-                b'L' if j > 4 => [236, 242, 246],
-                b'L' => [84, 186, 100],
-                b's' | b'S' => [110, 120, 134],
-                b'l' => [172, 182, 192],
-                b'k' | b'K' => [22, 26, 32],
-                b'e' => [120, 255, 170],
-                b'r' => [214, 222, 228],
-                b'o' => [216, 164, 62],
-                b'O' => [255, 220, 130],
-                _ => continue,
-            };
-            let glow = if ch == b'e' { 0.8 + (time * 2.0).sin() * 0.2 } else { 1.0 };
-            draw_rectangle(x0 + i as f32 * s, y0 + j as f32 * s, s, s, Color::new(c[0] as f32 / 255.0 * glow, c[1] as f32 / 255.0 * glow, c[2] as f32 / 255.0 * glow, 1.0));
+    use macroquad::prelude::{draw_texture_ex, vec2, DrawTextureParams, FilterMode, Texture2D, WHITE};
+    thread_local!(static FACE: std::cell::RefCell<Option<Texture2D>> = const { std::cell::RefCell::new(None) });
+    let mut b = look::bust((r * 1.95 / 14.5).round().max(4.0), time);
+    for q in &mut b.px {
+        if q[3] > 0 {
+            q[3] = 255;
         }
     }
+    let bytes: Vec<u8> = b.px.iter().flatten().copied().collect();
+    FACE.with_borrow_mut(|t| {
+        if t.as_ref().is_none_or(|t| (t.width() as i32, t.height() as i32) != (b.w, b.h)) {
+            let n = Texture2D::from_rgba8(b.w as u16, b.h as u16, &bytes);
+            n.set_filter(FilterMode::Linear);
+            *t = Some(n);
+        }
+        let t = t.as_ref().unwrap();
+        t.update_from_bytes(b.w as u32, b.h as u32, &bytes);
+        draw_texture_ex(t, cx - b.w as f32 * 0.5, cy - b.h as f32 * 0.5, WHITE, DrawTextureParams { dest_size: Some(vec2(b.w as f32, b.h as f32)), ..Default::default() });
+    });
 }
 
 impl Reign {
@@ -2500,13 +2177,14 @@ impl Reign {
             Click::Decree(i) => self.decree(g, i),
             Click::Judge(i) => self.judge(g, i),
             Click::Realm(i) => self.choose_realm(g, i),
+            Click::Verdict(h, i) => self.verdict(g, h, i),
         }
     }
 
     /// Whether the cursor is on the power bar (so a click there doesn't fire).
     pub fn over_ui(&self, mx: f32, my: f32) -> bool {
         use macroquad::prelude::{screen_height, screen_width};
-        (my > screen_height() - 66.0 && (mx - screen_width() * 0.5).abs() < 300.0) || self.menu || self.journey.menu || self.petition.is_some()
+        (my > screen_height() - 66.0 && (mx - screen_width() * 0.5).abs() < 340.0) || self.menu || self.journey.menu || self.petition.is_some()
     }
 }
 
@@ -2522,12 +2200,13 @@ mod hud {
         Color::new(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, a)
     }
 
-    pub const CONTROLS: [(&str, &str); 19] = [
+    pub const CONTROLS: [(&str, &str); 21] = [
         ("A D  /  W OR SPACE", "WALK  /  JUMP, HOLD FOR JETS"),
         ("F", "ARMOURED FLIGHT"),
         ("SHIFT (FLYING)", "SUPERSONIC, THROUGH WALLS"),
         ("LEFT MOUSE", "USE POWER"),
         ("1 - 9 0 - =  /  WHEEL", "CHOOSE POWER"),
+        ("TAB", "SWAP BETWEEN THE TWO SETS OF POWERS"),
         ("RIGHT MOUSE", "TELEKINESIS: GRAB, FLICK, THROW"),
         ("Z", "TEAR A WAY TO ANOTHER REALM"),
         ("H", "ASCEND: DOUBLE POWER"),
@@ -2538,7 +2217,8 @@ mod hud {
         ("V", "SOVEREIGN VISION"),
         ("K", "KNEEL!"),
         ("C", "DECREES: ARMY, ARRESTS, TAXES"),
-        ("E", "THRONE, BALCONY, LIFTS, LAB"),
+        ("E  /  W+E  /  S+E", "PUNCH, UPPERCUT, GRAB BY THE THROAT"),
+        ("E (AT A PROMPT)", "THRONE, BALCONY, LIFTS, LAB, OATHS"),
         ("T  /  /", "CHAT  /  COMMANDS  (/HELP)"),
         ("B", "SANDBOX BRUSH"),
         ("ESC  /  F11", "PAUSE  /  FULLSCREEN"),
@@ -2550,6 +2230,8 @@ mod hud {
         Decree(usize),
         Judge(usize),
         Realm(usize),
+        /// Which hero, and what becomes of them.
+        Verdict(usize, usize),
     }
 
     pub fn draw(ui: &Ui, k: &Reign, game: &Game, view: &View, fps: Option<f32>) -> Option<Click> {
@@ -2579,7 +2261,10 @@ mod hud {
             for f in &k.folk {
                 let (w, h) = f.role.size();
                 let (x, y) = view.to_screen(f.x - w * 0.5 - 1.0, f.y - h - 1.0);
-                let c = if f.role.hostile() { DANGER } else if f.role.guard() { JADE } else if f.seed % 4 == 0 { Color::new(1.0, 0.7, 0.3, 1.0) } else { Color::new(0.7, 0.8, 0.9, 0.55) };
+                if f.gone() {
+                    continue;
+                }
+                let c = if f.hostile() { DANGER } else if f.guard() { JADE } else if f.seed % 4 == 0 { Color::new(1.0, 0.7, 0.3, 1.0) } else { Color::new(0.7, 0.8, 0.9, 0.55) };
                 draw_rectangle_lines(x, y, (w + 2.0) * view.scale, (h + 2.0) * view.scale, 2.0, c);
                 if f.role.civilian() && f.seed % 4 == 0 {
                     ui.text_center("SUSPECT", x + (w + 2.0) * view.scale * 0.5, y - 11.0, 1.0, c);
@@ -2589,9 +2274,10 @@ mod hud {
 
         // Voices, one at a time where a crowd is packed together.
         let mut spoken: Vec<(f32, f32, f32)> = Vec::new();
-        for f in &k.folk {
-            if let Some((s, t)) = f.say {
-                let (x, y) = view.to_screen(f.x, f.y - f.role.size().1 - 5.0);
+        let voices = k.folk.iter().filter_map(|f| f.say.map(|(s, t)| (f.x, f.y - f.role.size().1 - 6.0, s, t, f.hostile()))).chain(k.shouts.iter().map(|s| (s.0, s.1, s.2, s.3, true)));
+        for (vx, vy, s, t, foe) in voices {
+            {
+                let (x, y) = view.to_screen(vx, vy);
                 if x > 0.0 && x < sw {
                     let a = t.min(0.4) / 0.4;
                     let w = s.len() as f32 * 6.0 + 8.0;
@@ -2600,7 +2286,7 @@ mod hud {
                     }
                     spoken.push((x, y, w));
                     draw_rectangle(x - w * 0.5, y - 4.0, w, 14.0, Color::new(0.03, 0.05, 0.05, 0.6 * a));
-                    ui.text_center(s, x, y, 1.0, if f.role.hostile() { Color::new(1.0, 0.55, 0.48, a) } else { Color::new(0.9, 0.92, 0.88, a) });
+                    ui.text_center(s, x, y, 1.0, if foe { Color::new(1.0, 0.55, 0.48, a) } else { Color::new(0.9, 0.92, 0.88, a) });
                 }
             }
         }
@@ -2630,7 +2316,7 @@ mod hud {
         bar("FEAR", k.fear / 100.0, Color::new(0.76, 0.5, 1.0, 1.0), false);
         bar("LOYALTY", k.loyalty / 100.0, Color::new(0.45, 0.8, 1.0, 1.0), false);
         bar("UNREST", k.unrest / 100.0, Color::new(1.0, 0.45, 0.35, 1.0), false);
-        ui.text(&format!("TREASURY {}   SOLDIERS {}", k.gold as i32, k.troops), 20.0, y + 2.0, 1.0, rgb(GOLD, 1.0));
+        ui.text(&format!("TREASURY {}   SOLDIERS {}   TOWNS {}", k.gold as i32, k.troops, k.sworn.len()), 20.0, y + 2.0, 1.0, rgb(GOLD, 1.0));
         if k.ascend > 0.0 {
             ui.text(&format!("ASCENDED  {:.0}", k.ascend.ceil()), 20.0, y + 16.0, 2.0, rgb(GOLD, 1.0));
         } else if k.ascend_cd > 0.0 {
@@ -2645,7 +2331,7 @@ mod hud {
         // Where and when.
         let (px, py) = p.center();
         let here = &realms::REALMS[k.journey.here];
-        ui.text_right(if k.journey.here == 0 { kingdom::district(px, py) } else { here.name }, sw - 20.0, 20.0, 2.0, TEXT);
+        ui.text_right(&towns::whereabouts(game, k, px, py), sw - 20.0, 20.0, 2.0, TEXT);
         ui.text_right(&format!("{}  -  {}", game.weather.clock_text(), game.weather.label()), sw - 20.0, 40.0, 1.0, MUTED);
         if let Some(f) = fps {
             ui.text_right(&format!("{} FPS  SIM {:.1}MS", f.round() as i32, game.sim_ms), sw - 20.0, 54.0, 1.0, MUTED);
@@ -2654,7 +2340,7 @@ mod hud {
         // The current emergency.
         if let Some(e) = &k.event {
             let d = e.x - px;
-            let s = format!("{}  -  {}  -  {} LEFT", e.title, kingdom::district(e.x, 0.0), e.left);
+            let s = format!("{}  -  {}  -  {} LEFT", e.title, e.town.as_ref().map_or(kingdom::district(e.x, 0.0), |t| t.1.as_str()), e.left);
             ui.text_center(&s, sw * 0.5, 22.0, 2.0, DANGER);
             let done = 1.0 - e.left as f32 / e.total.max(1) as f32;
             draw_rectangle(sw * 0.5 - 120.0, 42.0, 240.0, 3.0, Color::new(0.0, 0.0, 0.0, 0.6));
@@ -2663,7 +2349,7 @@ mod hud {
                 let arrow = if d > 0.0 { format!("{} M  >>", (d / 4.0) as i32) } else { format!("<<  {} M", (-d / 4.0) as i32) };
                 ui.text_center(&arrow, if d > 0.0 { sw - 90.0 } else { 90.0 }, sh * 0.5, 2.0, DANGER);
             }
-            for f in k.folk.iter().filter(|f| f.role.hostile()) {
+            for f in k.folk.iter().filter(|f| f.hostile() && !matches!(f.role, Role::Hero(_))) {
                 let (x, y) = view.to_screen(f.x, f.y - f.role.size().1 - 3.0);
                 draw_line(x - 4.0, y - 5.0, x, y, 2.0, DANGER);
                 draw_line(x + 4.0, y - 5.0, x, y, 2.0, DANGER);
@@ -2694,6 +2380,74 @@ mod hud {
             }
         }
 
+        // Heroes, and what to do with them.
+        let mut row = if k.event.is_some() || k.journey.here != 0 { 62.0 } else { 20.0 };
+        for f in &k.folk {
+            let Role::Hero(i) = f.role else { continue };
+            let h = &heroes::HEROES[i as usize];
+            let w = (sw * 0.34).min(440.0);
+            if f.turned || f.mood == Mood::Broken {
+                continue;
+            }
+            ui.text_center(&format!("{}{}", h.name, if k.van.list[i as usize].level > 0 { "  -  FINAL STAND" } else { "" }), sw * 0.5, row, 1.5, rgb(h.col, 1.0));
+            draw_rectangle((sw - w) * 0.5, row + 16.0, w, 6.0, Color::new(0.0, 0.0, 0.0, 0.7));
+            draw_rectangle((sw - w) * 0.5, row + 16.0, w * (f.hp / f.max).clamp(0.0, 1.0), 6.0, rgb(h.col, 1.0));
+            row += 30.0;
+            if (f.x - px).abs() > 130.0 {
+                ui.text_center(if f.x > px { ">>" } else { "<<" }, if f.x > px { sw - 50.0 } else { 50.0 }, sh * 0.5 + 30.0, 3.0, rgb(h.col, 1.0));
+            }
+        }
+        let near = k.kneeling_hero((px, py));
+        if near.is_none() {
+            if let Some((i, x)) = k.folk.iter().find_map(|f| if let (Role::Hero(i), Mood::Broken) = (f.role, f.mood) { Some((i as usize, f.x)) } else { None }) {
+                let h = &heroes::HEROES[i];
+                ui.text_center(&format!("{} IS BEATEN. GO AND JUDGE THEM {}", h.name, if x > px { ">>" } else { "<<" }), sw * 0.5, sh - 150.0, 2.0, rgb(h.col, 1.0));
+            }
+        }
+        if let Some(i) = near {
+            let h = &heroes::HEROES[i];
+            let (w, hh) = (760.0f32.min(sw - 40.0), 112.0);
+            let (x, y) = ((sw - w) * 0.5, sh - hh - 100.0);
+            draw_rectangle(x, y, w, hh, Color::new(0.03, 0.03, 0.05, 0.92));
+            draw_rectangle(x, y, w, 3.0, rgb(h.col, 1.0));
+            ui.text_center(&format!("{} KNEELS BEFORE YOU", h.name), sw * 0.5, y + 14.0, 2.0, rgb(h.col, 1.0));
+            for (n, (name, what)) in [("EXECUTE", "FEAR +16, LOYALTY -8"), ("IMPRISON", "+250 GOLD, UNREST -14"), ("MAKE THEM SERVE", "THEY FIGHT FOR YOU"), ("TAKE THEIR POWER", h.gift)].iter().enumerate() {
+                let bw = (w - 50.0) / 4.0;
+                let bx = x + 10.0 + n as f32 * (bw + 10.0);
+                let by = y + 44.0;
+                let hot = over(bx, by, bw, 56.0);
+                draw_rectangle(bx, by, bw, 56.0, if hot { rgb(h.col, 0.25) } else { Color::new(1.0, 1.0, 1.0, 0.05) });
+                draw_rectangle_lines(bx, by, bw, 56.0, 1.0, if hot { rgb(h.col, 1.0) } else { LINE });
+                ui.text_center(&format!("{}  {}", n + 1, name), bx + bw * 0.5, by + 12.0, 1.5, TEXT);
+                ui.text_center(what, bx + bw * 0.5, by + 37.0, if what.len() > 28 { 0.8 } else { 1.0 }, MUTED);
+                if hot && press {
+                    click = Some(Click::Verdict(i, n));
+                }
+            }
+        }
+        if let Some((i, t)) = k.intro_card {
+            let h = &heroes::HEROES[i];
+            let a = (t * 5.0).min(1.0) * ((3.2 - t) * 3.0).clamp(0.0, 1.0);
+            let slide = (1.0 - (t * 4.0).min(1.0)).powi(2) * sw * 0.5;
+            draw_rectangle(0.0, sh * 0.29, sw, 92.0, Color::new(0.0, 0.0, 0.0, 0.55 * a));
+            draw_rectangle(0.0, sh * 0.29, sw * (t * 3.0).min(1.0), 3.0, rgb(h.col, a));
+            draw_rectangle(sw * (1.0 - (t * 3.0).min(1.0)), sh * 0.29 + 89.0, sw, 3.0, rgb(h.col, a));
+            ui.text_center(h.name, sw * 0.5 - slide, sh * 0.29 + 16.0, 5.0, rgb(h.col, a));
+            ui.text_center(h.title, sw * 0.5 + slide, sh * 0.29 + 64.0, 1.5, Color::new(0.92, 0.92, 0.92, a));
+        } else if let Some((name, sub, t)) = &k.title {
+            let a = (t * 2.0).min(1.0) * ((4.0 - t) * 1.5).clamp(0.0, 1.0);
+            ui.text_center(name, sw * 0.5, sh * 0.28, 5.0, Color::new(0.92, 0.96, 0.9, a));
+            ui.text_center(sub, sw * 0.5, sh * 0.28 + 48.0, 1.5, rgb(if *sub == "SWORN TO DOOM" { GREEN } else { GOLD }, a));
+        }
+        if k.hits > 1 {
+            let pop = 1.0 + (k.hits_t - 2.2).max(0.0) * 2.0;
+            let a = (k.hits_t * 1.5).clamp(0.0, 1.0);
+            let c = if k.hits >= 20 { rgb(GOLD, a) } else { Color::new(0.43, 1.0, 0.63, a) };
+            ui.text_right(&format!("{} HITS", k.hits), sw - 24.0, sh * 0.42, 4.0 * pop, c);
+            let word = ["", "RUTHLESS", "MERCILESS", "TYRANNICAL", "DOOM"][(k.hits / 7).min(4) as usize];
+            ui.text_right(word, sw - 24.0, sh * 0.42 + 40.0, 2.0, c);
+        }
+
         for (i, t) in game.toasts.iter().enumerate() {
             let a = (1.0 - (t.t - 2.2).max(0.0) / 0.8).clamp(0.0, 1.0);
             ui.text_center(&t.text, sw * 0.5, sh * 0.2 + i as f32 * 22.0, 2.0, rgb(t.color, a));
@@ -2709,16 +2463,19 @@ mod hud {
         // Powers.
         if !game.sandbox {
             let (size, gap) = (44.0, 5.0);
-            let total = POWERS.len() as f32 * (size + gap) - gap;
+            let page = game.spell / 12;
+            let total = 12.0 * (size + gap) - gap;
             let (x0, y) = ((sw - total) * 0.5, sh - size - 16.0);
-            for (i, pw) in POWERS.iter().enumerate() {
-                let x = x0 + i as f32 * (size + gap);
+            ui.text(&format!("TAB  {}/2", page + 1), x0 + total + 12.0, y + 17.0, 1.0, JADE);
+            for (slot, pw) in POWERS[page * 12..page * 12 + 12].iter().enumerate() {
+                let i = page * 12 + slot;
+                let x = x0 + slot as f32 * (size + gap);
                 let sel = i == game.spell;
                 let hot = over(x, y, size, size);
                 draw_rectangle(x, y, size, size, if sel { Color::new(0.03, 0.17, 0.09, 0.92) } else { PANEL });
                 draw_rectangle_lines(x, y, size, size, if sel { 3.0 } else { 1.0 }, if sel { JADE } else if hot { TEXT } else { LINE });
                 ui.icon(&pw.icon, pw.main, pw.accent, x + 8.0, y + 9.0, 4.0, if game.player.mana >= pw.cost * if pw.held { 0.1 } else { 1.0 } { 1.0 } else { 0.35 });
-                ui.text(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="][i], x + 3.0, y + 3.0, 1.0, if sel { JADE } else { MUTED });
+                ui.text(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="][slot], x + 3.0, y + 3.0, 1.0, if sel { JADE } else { MUTED });
                 if hot && press {
                     click = Some(Click::Power(i));
                 }
@@ -2829,7 +2586,7 @@ mod hud {
             draw_rectangle(0.0, sh - sh * 0.1 * a, sw, sh * 0.1 * a, Color::new(0.0, 0.0, 0.0, 1.0));
             ui.text_center("MORVENIA", sw * 0.5, sh * 0.27, 8.0, Color::new(0.8, 1.0, 0.88, a));
             ui.text_center("ONE KINGDOM.  ONE WILL.  YOURS.", sw * 0.5, sh * 0.27 + 74.0, 2.0, Color::new(1.0, 0.8, 0.4, a));
-            ui.text_center("F FLY    LMB POWERS    RMB TELEKINESIS    Z REALMS    H ASCEND    C DECREES", sw * 0.5, sh * 0.27 + 104.0, 1.0, Color::new(0.8, 0.8, 0.8, a));
+            ui.text_center("F FLY    LMB POWERS    TAB MORE POWERS    E PUNCH    S+E GRAB    RMB TELEKINESIS    Z REALMS    H ASCEND", sw * 0.5, sh * 0.27 + 104.0, 1.0, Color::new(0.8, 0.8, 0.8, a));
         }
         if k.grip {
             draw_circle_lines(mx, my, 13.0 * view.scale, 1.0, Color::new(0.43, 1.0, 0.63, 0.4));

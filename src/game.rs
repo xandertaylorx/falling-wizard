@@ -252,7 +252,7 @@ impl Game {
     }
 
     pub fn current_spell(&self) -> Card {
-        SPELL_BAR[self.spell]
+        SPELL_BAR[self.spell % SPELL_BAR.len()]
     }
 
     pub fn cast_ready(&self) -> bool {
@@ -398,6 +398,8 @@ impl Game {
             }
             return;
         }
+        // Moments worth seeing properly.
+        let dt = if self.reign.as_ref().is_some_and(|k| k.slow > 0.0) && !idle { dt * 0.3 } else { dt };
         if self.save_dir.is_some() && !idle {
             self.autosave += dt;
             if self.autosave > 60.0 {
@@ -691,7 +693,7 @@ impl Game {
 
         // Zoom out a little during big chain reactions.
         self.booms *= (1.0 - 1.5 * dt).max(0.0);
-        let target = if self.booms > 4.0 && self.reign.is_none() || self.player.doom && self.player.broom { 0.75 } else { 1.0 };
+        let target = if self.reign.as_ref().is_some_and(|k| k.slow > 0.15) { 1.3 } else if self.booms > 4.0 && self.reign.is_none() || self.player.doom && self.player.broom { 0.75 } else { 1.0 };
         self.zoom += (target - self.zoom) * (dt * 2.0).min(1.0);
 
         self.vents(dt);
@@ -1471,6 +1473,8 @@ impl Game {
         kv("doom", o.doom.to_string());
         if let Some(k) = &self.reign {
             kv("reign", k.save());
+            kv("vanguard", k.van.save());
+            kv("sworn", k.sworn.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
         }
         kv("planet", format!("{},{}", self.planet.gx, self.planet.gy));
         kv("planet_name", self.planet.name.clone());
@@ -1551,6 +1555,8 @@ impl Game {
         g.world = g.build_world(gen, pos);
         if let Some(k) = &mut g.reign {
             k.restore(get("reign"));
+            k.van.restore(get("vanguard"));
+            k.sworn = get("sworn").split(',').filter_map(|t| t.parse().ok()).collect();
             k.journey.begin(realms::index(&g.planet));
             if k.journey.here != 0 {
                 k.intro = 9.0;
@@ -1635,15 +1641,29 @@ impl Game {
                 Some(i) => self.with_reign(|k, g| k.choose_realm(g, i)),
                 None => self.say("/realm morvenia|ashen|frozen|drowned|broken|null", ERR),
             },
+            "tp" if doom && matches!(a(1), "village" | "town" | "west" | "east") && (a(1) != "town" || self.planet.gx != 0) => {
+                let dir = if a(1) == "west" { -1 } else { 1 };
+                match self.world.gen.next_town(px as i32, dir) {
+                    Some(t) => {
+                        self.teleport_to(t.x as f32 - 40.0, t.base as f32 - 8.0);
+                        self.say(format!("Teleported to {}", t.name), OK);
+                    }
+                    None => self.say("No towns that way", ERR),
+                }
+            }
             "tp" | "planet" | "warp" | "rift" if doom && (a(0) != "tp" || (!matches!(a(1), "spawn") && a(1).parse::<f32>().is_err())) => match crate::kingdom::place(a(1)) {
                 Some(_) if a(0) == "tp" && self.planet.gx != 0 => self.say("That's back in Morvenia. Press Z to go home.", ERR),
                 Some((x, y)) if a(0) == "tp" => {
                     self.teleport_to(x, y);
                     self.say(format!("Teleported to the {}", a(1)), OK);
                 }
-                _ => self.say("Doom crosses worlds his own way: press Z, or /realm ashen. In Morvenia try /tp castle, throne, lab, square, town, spires, foundry, barracks, gate", ERR),
+                _ => self.say("Doom crosses worlds his own way: press Z, or /realm ashen. Try /tp west or /tp east for the next town, or in Morvenia /tp castle, throne, lab, square, town, spires, foundry, barracks, gate", ERR),
             },
             "event" if doom => self.with_reign(|k, g| k.start_event(g)),
+            "hero" if doom => {
+                let who = (a(1).len() > 2).then(|| crate::doom::heroes::HEROES.iter().position(|h| h.name.to_lowercase().split(' ').any(|w| w.starts_with(a(1))))).flatten();
+                self.with_reign(|k, g| k.send_hero(g, who));
+            }
             "tp" | "planet" | "warp" if {
                 let key = planet_key(&args[1..].join(""));
                 !key.is_empty() && (key == "earth" || Planet::nearest(self.planet.gx, self.planet.gy, 60).iter().any(|p| planet_key(&p.name) == key))

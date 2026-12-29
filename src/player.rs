@@ -441,7 +441,7 @@ impl Player {
 
     pub fn hand(&self) -> (f32, f32) {
         if self.doom {
-            return (self.x + self.w * 0.5 + self.facing * 3.0, self.y + 5.0);
+            return (self.x + self.w * 0.5 + self.facing * 1.8, self.y + 1.6);
         }
         (self.x + self.w * 0.5 + self.facing * 1.5, self.y + 4.5)
     }

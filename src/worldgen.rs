@@ -59,7 +59,22 @@ pub struct Generator {
     pub city: Option<Box<City>>,
     /// One of Doom's other realms (0 = not one).
     pub realm: usize,
+    /// Towns out in Doom's lands, worked out once each.
+    towns: std::cell::RefCell<std::collections::HashMap<i32, Option<std::rc::Rc<Town>>>>,
 }
+
+/// A town in the country beyond the capital, or in another realm.
+pub struct Town {
+    pub id: i32,
+    pub x: i32,
+    /// The height of its street.
+    pub base: i32,
+    pub half: i32,
+    pub name: String,
+    pub plan: City,
+}
+
+const TG: i32 = 860;
 
 /// Where every planet's arrival portal stands.
 pub const PORTAL_HOME: i32 = 70;
@@ -87,7 +102,7 @@ impl Generator {
 
     pub fn with_planet(seed: u64, planet: Planet) -> Self {
         let seed = planet.world_seed(seed);
-        Self { s: (seed ^ (seed >> 32)) as u32, planet, city: None, realm: 0 }
+        Self { s: (seed ^ (seed >> 32)) as u32, planet, city: None, realm: 0, towns: Default::default() }
     }
 
     /// Earth with the capital of Morvenia on it, and no way off it.
@@ -105,6 +120,83 @@ impl Generator {
         let mut g = Self::with_planet(seed, crate::doom::realms::planet(i));
         g.realm = i;
         g
+    }
+
+    /// The town in a stretch of country, if there is one.
+    pub fn town(&self, id: i32) -> Option<std::rc::Rc<Town>> {
+        if self.city.is_none() && self.realm == 0 {
+            return None;
+        }
+        if let Some(t) = self.towns.borrow().get(&id) {
+            return t.clone();
+        }
+        let t = self.found(id).map(std::rc::Rc::new);
+        self.towns.borrow_mut().insert(id, t.clone());
+        t
+    }
+
+    fn found(&self, id: i32) -> Option<Town> {
+        let h = hash3(id, 77, self.s ^ 0x70E4);
+        let half = 150 + (h >> 4) as i32 % 90;
+        let x = id * TG + TG / 2 + (h >> 12) as i32 % 200 - 100;
+        let clear = if self.realm > 0 { 760 } else { 1720 };
+        if x.abs() < clear + half || h % 100 >= 88 || (-3..=3).any(|k| self.volcano_near(x + k * half / 2).is_some()) {
+            return None;
+        }
+        // Built on the middle height of the land it covers, and never in the sea.
+        let mut hs: Vec<i32> = (-4..=4).map(|k| self.land(x + k * half / 4)).collect();
+        hs.sort();
+        let base = hs[4].min(self.sea_level().saturating_sub(8));
+        if self.ocean(x - half) > 0.02 || self.ocean(x + half) > 0.02 || hs[8] - hs[0] > 110 {
+            return None;
+        }
+        use kingdom::Palette as P;
+        let pal = match self.realm {
+            1 => P { wall: M::Basalt, frame: M::Obsidian, stone: M::CastleStone, roofs: [M::Slate, M::RoofTile], road: M::Basalt, flat: true },
+            2 => P { wall: M::Marble, frame: M::Steel, stone: M::Ice, roofs: [M::Slate, M::Ice], road: M::Cobble, flat: false },
+            3 => P { wall: M::Plaster, frame: M::Wood, stone: M::CastleStone, roofs: [M::Wood, M::RoofTile], road: M::Dirt, flat: false },
+            4 => P { wall: M::Brick, frame: M::Steel, stone: M::Brick, roofs: [M::Steel, M::Slate], road: M::Cobble, flat: true },
+            5 => P { wall: M::MoonRock, frame: M::Crystal, stone: M::MoonRock, roofs: [M::Crystal, M::Slate], road: M::MoonRock, flat: false },
+            _ => match self.biome(x) {
+                Biome::Desert => P { wall: M::Plaster, frame: M::Wood, stone: M::Brick, roofs: [M::RoofTile, M::RoofTile], road: M::Cobble, flat: true },
+                Biome::Snow => P { wall: M::Wood, frame: M::Steel, stone: M::CastleStone, roofs: [M::Slate, M::Slate], road: M::Cobble, flat: false },
+                Biome::Plains => P { wall: M::Brick, frame: M::Wood, stone: M::CastleStone, roofs: [M::Slate, M::RoofTile], road: M::Cobble, flat: false },
+                _ => kingdom::GRAUWICK,
+            },
+        };
+        const A: [&str; 14] = ["ALT", "BRUN", "KESSEL", "DORN", "EISEN", "FALKEN", "HOLZ", "LINDEN", "MOR", "RAVEN", "STEIN", "TANNEN", "VALD", "WINTER"];
+        const B: [&str; 10] = ["BRUCK", "DORF", "FELD", "HEIM", "HOF", "MARK", "STADT", "TAL", "WALD", "WICK"];
+        const C: [&str; 10] = ["ASH", "ZEL", "KHO", "ULM", "VEY", "ORR", "NAX", "ITH", "SOL", "DRU"];
+        const D: [&str; 8] = ["ARA", "MOTH", "GAR", "ESH", "UNE", "DAK", "IRR", "OLUM"];
+        let (a, b) = ((h >> 9) as usize, (h >> 21) as usize);
+        let name = if self.realm > 0 { format!("{}{}", C[a % 10], D[b % 8]) } else { format!("{}{}", A[a % 14], B[b % 10]) };
+        Some(Town { id, x, base, half, name, plan: City::town(h, half, pal, self.realm) })
+    }
+
+    /// The town whose streets cover column x.
+    pub fn town_at(&self, x: i32) -> Option<std::rc::Rc<Town>> {
+        self.town(x.div_euclid(TG)).filter(|t| (x - t.x).abs() <= t.half + 6)
+    }
+
+    /// The closest town to x on either side.
+    pub fn next_town(&self, x: i32, dir: i32) -> Option<std::rc::Rc<Town>> {
+        let g = x.div_euclid(TG);
+        (0..12).filter_map(|k| self.town(g + k * dir)).find(|t| (t.x - x) * dir > t.half)
+    }
+
+    pub fn surface(&self, x: i32) -> i32 {
+        let y = self.land(x);
+        if self.city.is_none() && self.realm == 0 {
+            return y;
+        }
+        match self.town(x.div_euclid(TG)) {
+            Some(t) => {
+                let k = (1.0 - ((x - t.x).abs() - t.half - 6) as f32 / 90.0).clamp(0.0, 1.0);
+                let k = k * k * (3.0 - 2.0 * k);
+                (y as f32 + (t.base - y) as f32 * k).round() as i32
+            }
+            None => y,
+        }
     }
 
     pub fn seed_u32(&self) -> u32 {
@@ -395,7 +487,7 @@ impl Generator {
     }
 
     /// Y of the topmost ground cell in column x (y grows downwards).
-    pub fn surface(&self, x: i32) -> i32 {
+    fn land(&self, x: i32) -> i32 {
         if self.alien() {
             return self.alien_surface(x);
         }
@@ -479,7 +571,7 @@ impl Generator {
         if vx.abs() < 200 {
             return None; // not on top of the spawn
         }
-        Some((vx, self.surface(vx)))
+        Some((vx, self.land(vx)))
     }
 
     /// The volcano whose slopes cover column x, if any: (centre x, base y).
@@ -537,6 +629,26 @@ impl Generator {
         self.stamp_trees(cx, cy, &mut cells, &mut rng);
         if y0 < -100 {
             self.stamp_sky(cx, cy, &mut cells, &mut rng);
+        }
+        // Towns lie over whatever grew there.
+        if self.city.is_some() || self.realm > 0 {
+            for id in x0.div_euclid(TG)..=(x0 + CHUNK - 1).div_euclid(TG) {
+                let Some(t) = self.town(id).filter(|t| x0 + CHUNK > t.x - t.half - 34 && x0 < t.x + t.half + 34 && y0 + CHUNK > t.base - 118 && y0 < t.base + 14) else { continue };
+                for (i, cell) in cells.iter_mut().enumerate() {
+                    let (x, y) = (x0 + (i % CU) as i32, y0 + (i / CU) as i32);
+                    let (fore, back) = t.plan.at(x - t.x, y - t.base);
+                    if let Some(m) = fore {
+                        *cell = if m == M::Empty { Cell::EMPTY } else { Cell::new(m, &mut rng) };
+                        if m.city() {
+                            cell.shade = kingdom::texture(m, x, y);
+                        }
+                        cell.back = back;
+                        if m == M::Empty || y < t.base {
+                            wall[i] = 0;
+                        }
+                    }
+                }
+            }
         }
         if self.realm > 0 && (-200..0).contains(&y0) {
             for (i, cell) in cells.iter_mut().enumerate() {
